@@ -2,7 +2,7 @@
 
 Versions follow [semver](https://semver.org). While the major version is 0, a minor release may break the command line.
 
-## Unreleased
+## 0.2.0 - 2026-12-05
 
 ### Breaking
 
@@ -16,6 +16,14 @@ Versions follow [semver](https://semver.org). While the major version is 0, a mi
 - A YOLO image folder listed under several splits is read once.
 - A pose export needs the same keypoint count on every instance.
 - `--config` files take effect: options resolve as provider defaults, then the file, then the flags you pass.
+
+### Changed results
+
+- Instance segmentation instances are counted once, so `split` can assign images differently for the same data and seed.
+- `ops make-negatives` never shrinks a window, so its negatives differ.
+- `--num-images` with a seed gives different images, and `flux2_klein` and `qwen_image_edit` follow the source size.
+- Runs with `--config` use the values in the file.
+- `prep orient` keeps the source JPEG quality, so rotated files differ.
 
 ### Fixed
 
