@@ -829,3 +829,34 @@ def test_to_class_dir_help_documents_class_threshold_yaml_shape() -> None:
     assert "partition_a: 0.10" in help_text
     assert "class=value" in help_text
     assert "--from multi-class" in help_text
+
+
+def test_infer_clears_multi_label_ingest_state(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    for folder in ("old1", "old2"):
+        _write_image(tmp_path / folder / "same.jpg")
+    dataset = classify_io.ingest(tmp_path, from_hint="multi-class")
+    monkeypatch.setattr(infer_command.infer_core.FMRunner, "from_dataset", lambda ds: argparse.Namespace(run=lambda value, **_: value))
+    args = argparse.Namespace(provider="clip", prompt="new", config=None, device="cpu", precision="fp32", batch=1, template_prompt=None)
+
+    result = run_infer(dataset, args)
+
+    assert not classify_io.is_multi_class_ingest(result)
+    assert not classify_io._multi_class_labels(result.records[0])
+
+
+@pytest.mark.parametrize(("flags", "expected"), [([], {}), (["--template-prompt", "a {class}"], {"template_prompt": "a {class}"})])
+def test_infer_sends_the_template_only_when_asked(monkeypatch, tmp_path: Path, flags, expected) -> None:
+    captured = {}
+
+    class _Runner:
+        def run(self, ds: VisionDataset, *, no_resume: bool = False) -> VisionDataset:
+            captured["model_args"] = ds.fm_request.model_args
+            return ds
+
+    monkeypatch.setattr("cvsuite.classify.transform.core.infer.FMRunner.from_dataset", lambda ds: _Runner())
+    parser = argparse.ArgumentParser()
+    infer_command.infer_core.attach(parser)
+
+    infer_command.infer_core.run(VisionDataset(records=[], root=tmp_path), parser.parse_args(["--provider", "deep_orientation", *flags]))
+
+    assert captured["model_args"] == expected

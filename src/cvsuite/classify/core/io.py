@@ -120,6 +120,14 @@ def is_multi_class_ingest(dataset: VisionDataset) -> bool:
     return str(dataset.meta.get(VISIONBASE_MULTI_LABEL_META) or "").strip().lower() == VISIONBASE_MULTI_LABEL_VALUE
 
 
+def clear_multi_class_ingest(dataset: VisionDataset) -> None:
+    """Forget the source folders' labels, so outputs follow the labels a later step assigns."""
+    dataset.meta = {key: value for key, value in dataset.meta.items() if key not in (CLASSIFY_INGEST_MODE_META, VISIONBASE_MULTI_LABEL_META)}
+    for record in dataset.records:
+        for key in (CLASSIFY_MULTI_CLASS_LABELS_ATTR, class_dir_io.CLASS_DIR_MULTI_LABELS_ATTR):
+            record.attributes.pop(key, None)
+
+
 def resolve_output_multi_class(dataset: VisionDataset, *, requested: bool = False) -> bool:
     return bool(requested or is_multi_class_ingest(dataset))
 

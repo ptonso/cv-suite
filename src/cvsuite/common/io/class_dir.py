@@ -102,6 +102,24 @@ def _compare_multi_class_images(key: str, paths: list[Path]) -> tuple[int, int]:
     return image.width, image.height
 
 
+def _holds_copies(root: Path, *, max_depth: int = -1) -> bool:
+    """Whether same-named files across class folders are copies of one image (multi-label) or all separate images."""
+    by_name: dict[str, list[Path]] = {}
+    for img in _iter_images(root, max_depth=max_depth):
+        if len(img.relative_to(root).parts) >= 2:
+            by_name.setdefault(img.name, []).append(img)
+    copied, different = [], []
+    for name, paths in sorted(by_name.items()):
+        distinct = len({path.read_bytes() for path in paths}) if len(paths) > 1 else 1
+        if distinct < len(paths):
+            copied.append(name)
+        if distinct > 1:
+            different.append(name)
+    if copied and different:
+        raise ValueError(f"Class folders share file names inconsistently: {copied[0]!r} is copied across folders (multi-label) while {different[0]!r} names different images.")
+    return bool(copied)
+
+
 def _ingest_multi_label(root: Path, *, max_depth: int = -1) -> VisionDataset:
     grouped_paths: dict[str, list[Path]] = {}
     grouped_labels: dict[str, set[str]] = {}
@@ -379,22 +397,8 @@ class ClassDirAdapter:
         top_level_split = any((root / name).exists() for name in _SPLIT_DIR_NAMES)
         scan_roots = _split_scan_roots(root, splits, top_level_split=top_level_split)
 
-        # Duplicate-name detection only feeds the non-split multi-label ingest below.
-        has_duplicate_names = False
-        if not top_level_split:
-            filename_to_classes: dict[str, set[str]] = {}
-            for img in _iter_images(root, max_depth=max_depth):
-                rel = img.relative_to(root)
-                if len(rel.parts) < 2:
-                    continue
-                if rel.parts[0].lower() in _SPLIT_DIR_NAMES:
-                    continue
-                class_label = Path(*rel.parts[:-1]).as_posix()
-                filename_to_classes.setdefault(rel.name, set()).add(class_label)
-                if len(filename_to_classes[rel.name]) > 1:
-                    has_duplicate_names = True
-
-        dataset = _ingest_multi_label(root, max_depth=max_depth) if has_duplicate_names and not top_level_split else VisionDataset(records=[], root=root)
+        multi_label = not top_level_split and _holds_copies(root, max_depth=max_depth)
+        dataset = _ingest_multi_label(root, max_depth=max_depth) if multi_label else VisionDataset(records=[], root=root)
         if not dataset.records:
             records: list[VisionRecord] = []
             classes: list[str] = []

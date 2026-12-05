@@ -33,6 +33,7 @@ Files and annotations that were lost without an error:
 - LabelMe round trips no longer bring back removed shapes or duplicate rectangles and points, and `remap-classes` renames keypoints with their class.
 - YOLO reading covers every folder of a list-valued split, `valid/` without `data.yaml`, and two-value keypoints.
 - A question answered `0` or `false` keeps its answer.
+- `class infer` predictions apply after `--from multi-class`.
 - Instance segmentation is counted once per instance in `split` and `eda`.
 - `label to-results` keeps one file per record when stems repeat.
 - Rotated JPEGs keep their quality in `prep orient`.
@@ -46,9 +47,11 @@ Commands that failed or ignored flags:
 - Closing the preview window of `inspect` or `--preview` exits cleanly.
 - `vlm inspect --split train` shows records of splits such as `train2014`.
 - `to-yolo` writes `kpt_shape` for pose datasets, and its `data.yaml` names the task that the plain `labels/` folder holds.
+- Class folders that repeat file names with different images read as single-label.
 - `gen edit` finds the originals of a manifest source.
 - `label filter train-logistic` writes its results beside `--out-config`, and `--with-rgb` reads the real image colors.
 - `prep process --resize-mode square` writes squares, and `ops make-negatives` never shrinks a window.
+- `class infer --provider deep_orientation` runs.
 - `dim_edit` and `paddleocr --device gpu` no longer rebuild their environment over packages they never install.
 - In a wheel install, provider environments no longer import the packages of the environment running `cvsuite`.
 - PaliGemma loads with `--precision nf4`, and `flux2_klein` no longer offers it.

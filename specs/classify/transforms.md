@@ -22,9 +22,9 @@ The `class` branch has five transforms, and they chain ([pipeline](../pipeline.m
 
 Arguments: `--provider/--model`, `--prompt`, `--template-prompt`, `--device {auto,cpu,gpu}`, `--batch`, `--precision`, `--config`, `--no-resume`. The module declares `FM = True`.
 
-Builds an `FMRequest(task="classify")`, forwards only `template_prompt` through `model_args`, and calls `FMRunner.from_dataset(dataset).run(dataset, no_resume=...)`. Provider family is `classify`. The dataset is mutated through the runner.
+Builds an `FMRequest(task="classify")`, forwards only `template_prompt` through `model_args`, and only when `--template-prompt` is given, and calls `FMRunner.from_dataset(dataset).run(dataset, no_resume=...)`. Provider family is `classify`. The dataset is mutated through the runner.
 
-`--prompt` is one of: a comma-separated label string; a YAML/JSON label list; a YAML/JSON mapping from label to one or more prompt strings. For list-like prompts, `--template-prompt` replaces `<class>` with each label (default `a photo of a <class>`). Explicit prompt maps are used verbatim.
+`--prompt` is one of: a comma-separated label string; a YAML/JSON label list; a YAML/JSON mapping from label to one or more prompt strings. For list-like prompts, the template replaces `<class>` with each label (the provider's default is `a photo of a <class>`). Explicit prompt maps are used verbatim.
 
 ### sample
 

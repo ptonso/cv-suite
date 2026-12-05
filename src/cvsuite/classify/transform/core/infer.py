@@ -23,9 +23,9 @@ def attach(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--template-prompt",
-        default=prompt_utils.DEFAULT_CLASS_TEMPLATE_PROMPT,
+        default=None,
         help=(
-            "Template used for label-list prompts. "
+            "Template used for label-list prompts, for providers that take one (default: theirs). "
             f"Must contain {prompt_utils.CLASS_TEMPLATE_TOKEN!r}; "
             f"example: 'a photo with a {prompt_utils.CLASS_TEMPLATE_TOKEN}'."
         ),
@@ -63,9 +63,7 @@ def attach(parser: argparse.ArgumentParser) -> None:
 
 
 def run(dataset, args: argparse.Namespace):
-    meta = dict(dataset.meta)
-    meta.pop(classify_io.CLASSIFY_INGEST_MODE_META, None)
-    dataset.meta = meta
+    classify_io.clear_multi_class_ingest(dataset)
     dataset.fm_request = FMRequest(
         task="classify",
         provider=args.provider,
@@ -74,7 +72,7 @@ def run(dataset, args: argparse.Namespace):
         device=args.device,
         precision=args.precision,
         batch_size=args.batch,
-        model_args={"template_prompt": args.template_prompt},
+        model_args={} if args.template_prompt is None else {"template_prompt": args.template_prompt},
         meta={"provider_family": "classify"},
     )
     return FMRunner.from_dataset(dataset).run(dataset, no_resume=bool(getattr(args, "no_resume", False)))
