@@ -9,6 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 
+import cvsuite
+
 from cvsuite.common.core import VisionDataset
 from cvsuite.common.fm.core.sam3_patch import (
     SAM3_TIMM_IMPORT_PATCH_TARGETS,
@@ -273,7 +275,6 @@ def test_fm_runner_healthcheck_checks_dim_repo_checkout() -> None:
     assert probe is not None
     assert "import diffusers;" in probe
     assert "import matplotlib;" in probe
-    assert "import mmcv;" in probe
     assert f"{runner.pkgs_dir}') / 'DIM'" in probe
     assert "cvsuite.common.fm.providers.edit.dim_edit" in probe
 
@@ -867,3 +868,19 @@ def test_setup_scripts_use_uppercase_shell_variables() -> None:
             if match:
                 offenders.append(f"{script.name}:{lineno} {match.group(1)}")
     assert offenders == []
+
+
+def test_provider_import_root_exposes_only_cvsuite() -> None:
+    runner = FMRunner(RunnerConfig(model_name="clip"))
+
+    first = Path(runner._runtime_env()["PYTHONPATH"].split(os.pathsep)[0])
+
+    assert first == runner.src_root
+    assert [entry.name for entry in first.iterdir()] == ["cvsuite"]
+    assert (first / "cvsuite").resolve() == Path(cvsuite.__file__).resolve().parent
+
+
+def test_paddleocr_gpu_healthcheck_does_not_require_torch() -> None:
+    probe = FMRunner(RunnerConfig(model_name="paddleocr", device="gpu"))._venv_healthcheck_code()
+
+    assert "torch" not in probe

@@ -25,7 +25,7 @@ Walk-through of one run: the runner clears the stage directory, writes `in.json`
 
 - `common/fm/core/export.py`: `dump_dataset(ds, path)` and `load_dataset(path)` delegate to `VisionDataset.to_json` / `from_json`.
 - `RunnerConfig`: `provider_name`, `provider_family`, `provider_class`, `provider_module`, `model_name`, `task`, `device`, `batch_size`, `prompt`, `precision`, `max_gpu_memory`, `config_path`, `weights_dir`, `model_args`. `from_dataset(dataset)` infers the family from `dataset.fm_request` and dataset metadata.
-- `FMRunner`: `from_dataset(dataset)`, `run(dataset, no_resume=False)`, `_ensure_runtime_python()`, `_ensure_venv()`, `_invoke_model(python_bin, in_json, out_json, no_resume=False)`. Attributes: `caller_cwd`, `fm_root` (installed package, never written to), `src_root` (import root derived from `cvsuite.__file__`), `cache_root`, `hub_dir`, `models_dir`, `model_cache`, `venv_dir`, `weights_dir`, `pkgs_dir`, `stage_dir`.
+- `FMRunner`: `from_dataset(dataset)`, `run(dataset, no_resume=False)`, `_ensure_runtime_python()`, `_ensure_venv()`, `_invoke_model(python_bin, in_json, out_json, no_resume=False)`. Attributes: `caller_cwd`, `fm_root` (installed package, never written to), `src_root` (the provider's import root, `<model_cache>/import_root`, holding only a link to the installed `cvsuite` package), `cache_root`, `hub_dir`, `models_dir`, `model_cache`, `venv_dir`, `weights_dir`, `pkgs_dir`, `stage_dir`.
 
 ### Provider command line
 
@@ -56,8 +56,8 @@ The provider sees only JSON on disk. `to_json` / `from_json` carry every field, 
 - Every run MUST reset the stage directory before execution and empty it in `finally`, even on failure.
 - `--device cpu` MUST hide GPUs from the provider process by setting `CUDA_VISIBLE_DEVICES=""`.
 - Allocator hints for auto placement MUST be injected only when the device is `auto`, precision is not `nf4`, the provider is in the managed Hugging Face auto-placement allowlist, and the caller has not set the allocator variables. `dim_edit` additionally disables CUDA memory caching unless running on CPU.
-- Venv health checks MUST run. An existing venv MUST be rebuilt when import probes or specific dependency assertions fail, and a failed rebuild MUST report the last health-check summary in the error. The probe imports generic and provider-specific modules: `sam3` (deprecated `timm.models.layers` imports, patched by rebuild), `internvl` (`einops`, `timm`), `dim_edit` (`diffusers`, `matplotlib`, `mmcv`, `transformers`), generation providers (`accelerate`, `diffusers`, `transformers`).
-- `PYTHONPATH` MUST carry only the import root.
+- Venv health checks MUST run. An existing venv MUST be rebuilt when import probes or specific dependency assertions fail, and a failed rebuild MUST report the last health-check summary in the error. The probe imports generic and provider-specific modules: `sam3` (deprecated `timm.models.layers` imports, patched by rebuild), `internvl` (`einops`, `timm`), `dim_edit` (`diffusers`, `matplotlib`, `transformers`), generation providers (`accelerate`, `diffusers`, `transformers`).
+- `PYTHONPATH` MUST carry only the import root, plus inherited entries outside any site-packages. The import root MUST expose nothing but `cvsuite`, so host packages never shadow the provider's.
 - Family inference MUST follow the rules above and MUST NOT guess.
 
 ## History

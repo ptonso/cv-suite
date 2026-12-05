@@ -40,7 +40,8 @@ $CVSUITE_HOME
     ├── venv/                               # managed runtime
     ├── weights/                            # non-HF artifacts, torch hub, script tmp and pip cache
     ├── pkgs/                               # upstream git checkouts (sam3, dim_edit)
-    └── stage/                              # dynamic modules and offload, cleared every run
+    ├── stage/                              # dynamic modules and offload, cleared every run
+    └── import_root/cvsuite -> <package>     # the only host code on the provider PYTHONPATH
 ```
 
 ### Root resolution (`common/fm/core/paths.py`)

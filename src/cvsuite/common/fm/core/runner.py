@@ -30,12 +30,10 @@ def get_fm_cache_root() -> Path:
     return cvsuite_home()
 
 
-def get_src_root() -> Path:
-    """Import root for the subprocess PYTHONPATH, valid for both source and wheel installs."""
-
+def get_package_dir() -> Path:
     import cvsuite
 
-    return Path(cvsuite.__file__).resolve().parent.parent
+    return Path(cvsuite.__file__).resolve().parent
 
 
 def get_fm_runs_root() -> Path:
@@ -95,7 +93,6 @@ HEALTHCHECK_IMPORTS_BY_MODEL_NAME = {
     "dim_edit": (
         "diffusers",
         "matplotlib",
-        "mmcv",
         "transformers",
     ),
     "flux": (
@@ -277,7 +274,6 @@ class FMRunner:
         self.cfg = cfg
         self.caller_cwd = Path.cwd()
         self.fm_root = get_fm_root()
-        self.src_root = get_src_root()
         self.providers_dir = self.fm_root / "providers"
         self.setup_dir = self.providers_dir / "setup_venv"
         self.cache_root = get_fm_cache_root()
@@ -288,6 +284,7 @@ class FMRunner:
         self.weights_dir = cfg.weights_dir or (self.model_cache / "weights")
         self.pkgs_dir = self.model_cache / "pkgs"
         self.stage_dir = self.model_cache / "stage"
+        self.src_root = self.model_cache / "import_root"
         self._last_venv_healthcheck_summary: str | None = None
 
     @classmethod
@@ -401,7 +398,7 @@ class FMRunner:
                 "assert torch.version.cuda is not None, (torch.__version__, torch.version.cuda); "
                 f"{extra_imports}{repo_assertions}{module_import}"
             )
-        if self._prefers_cuda_capable_venv():
+        if self._prefers_cuda_capable_venv() and self.cfg.provider_name != "paddleocr":
             return (
                 "import torch, torchgen.model; "
                 "assert torch.version.cuda is not None, (torch.__version__, torch.version.cuda); "
@@ -475,7 +472,17 @@ class FMRunner:
             entries.append(entry)
         return entries
 
+    def _link_package(self) -> None:
+        """Fill `src_root` with a lone `cvsuite` link: in a wheel install the package's parent is the host site-packages, which would shadow the provider's pins."""
+        link, package = self.src_root / "cvsuite", get_package_dir()
+        if link.is_symlink() and link.resolve() == package:
+            return
+        self.src_root.mkdir(parents=True, exist_ok=True)
+        link.unlink(missing_ok=True)
+        link.symlink_to(package, target_is_directory=True)
+
     def _runtime_env(self, *, hide_gpu: bool = False) -> dict[str, str]:
+        self._link_package()
         env = os.environ.copy()
         existing_path = env.get("PYTHONPATH", "")
         python_paths = [str(self.src_root)]
