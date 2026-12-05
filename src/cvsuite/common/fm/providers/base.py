@@ -211,7 +211,7 @@ class BaseFMModel(Generic[TOptions, TJob, TRuntime]):
 
     def resolve_prompt(self, raw_prompt: str, caller_cwd: Path) -> str:
         prompt_str = str(raw_prompt or "").strip()
-        if not prompt_str.endswith(".yaml"):
+        if not prompt_str.lower().endswith((".yaml", ".yml", ".json")):
             return raw_prompt
         prompt_path = Path(prompt_str)
         if not prompt_path.is_absolute():

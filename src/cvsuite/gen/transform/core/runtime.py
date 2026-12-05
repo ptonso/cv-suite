@@ -151,9 +151,8 @@ def invoke_model(dataset: VisionDataset, args: argparse.Namespace, *, prompt: st
             raise SystemExit(f"`--{key}` must be >= 1.")
         model_args[key] = value
     model_id = str(getattr(args, "model_id", "") or "").strip()
-    if not model_id:
-        model_id = default_model_id_for_provider(provider_name, family=family)
     if provider_name == "openrouter":
+        model_id = model_id or default_model_id_for_provider(provider_name, family=family)
         allowed_ids = allowed_model_ids_for_provider(provider_name, family=family)
         if model_id not in allowed_ids:
             raise SystemExit(

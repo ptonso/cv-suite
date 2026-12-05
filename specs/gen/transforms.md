@@ -41,9 +41,13 @@ Both set `dataset.meta["gen_mode"]` to `create` or `edit`, plus `gen_prompt_coun
 - create: one record per prompt and sample index, with image path `pending/<output_key>.png` and attributes `gen_prompt`, `gen_prompt_index`, `gen_sample_index`, `gen_output_key`.
 - edit: source records expanded by prompt and sample index, keeping source annotations and record fields, with attributes `gen_source_record_idx`, `gen_source_image`, `gen_source_key` plus the prompt and output-key fields. Metadata adds source format, source record count and source annotation totals for boxes, polygons and keypoints.
 
+`gen_source_image` holds the absolute path of the source image.
+
 ### Request
 
 `FMRequest(task="gen", provider=<provider>, prompt=<JSON-encoded list of prompts>, ...)`. `model_id`, `width`, `height` go through `model_args`.
+
+`model_id` is sent only when `--model-id` is given, so a `--config` file may choose the model. Generation options resolve as provider defaults, then the `--config` YAML, then values given on the command line.
 
 ## Constraints
 

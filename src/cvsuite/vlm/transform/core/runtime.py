@@ -336,10 +336,9 @@ def invoke_model(dataset: VisionDataset, args: argparse.Namespace, *, prompt: st
                 f"`--model-id {model_id}` is not supported for provider `openrouter` family `vlm`. "
                 f"Allowed values: {', '.join(allowed_ids)}."
             )
-    else:
-        model_id = normalize_model_checkpoint(provider_arg, raw_model_id or default_model_id_for_provider(canonical_provider, family="vlm"))
-    if model_id:
         model_args["model_id"] = model_id
+    elif raw_model_id:
+        model_args["model_id"] = normalize_model_checkpoint(provider_arg, raw_model_id)
     dataset.fm_request = FMRequest(
         task="vlm",
         provider=runtime_model_name(canonical_provider),

@@ -33,6 +33,7 @@ Example: `cvsuite vlm ./photos ask --prompt "Is there a dog?" to-json ./out`, th
 - `vqa`: runtime args.
 - `map-answers`: positional canonical labels, optional `--labels-file`.
 - Runtime args for model-backed transforms: `--provider/--model`, `--model-id`, `--device`, `--batch`, `--max-gpu-memory`, `--precision`, `--config`, `--weights`, `--no-resume`, repeatable `--model-arg key=value`.
+- `model_id` is sent only when `--model-id` is given (OpenRouter fills and validates its own default), so a `--config` file may choose the model.
 
 ### Outputs
 

@@ -94,12 +94,10 @@ class BaseGenerationBackend:
         return value
 
     def width_for(self, image: Image.Image | None = None) -> int:
-        value = self._numeric("width", image.width if image is not None else self.default_width)
-        return max(1, int(value or self.default_width))
+        return max(1, int(self.config.get("width") or (image.width if image is not None else self.default_width)))
 
     def height_for(self, image: Image.Image | None = None) -> int:
-        value = self._numeric("height", image.height if image is not None else self.default_height)
-        return max(1, int(value or self.default_height))
+        return max(1, int(self.config.get("height") or (image.height if image is not None else self.default_height)))
 
     def steps_for(self) -> int:
         value = self._numeric("num_inference_steps", self.default_num_inference_steps)
@@ -129,7 +127,8 @@ class BaseGenerationBackend:
         if seed_value is None:
             return None
         base_seed = int(seed_value)
-        offset = int(getattr(job, "prompt_index", 0))
+        per_prompt = int(self.dataset.meta.get("gen_num_images_per_prompt", 1))
+        offset = job.prompt_index * per_prompt + job.sample_index
         if self.device.type == "cuda" and torch.cuda.is_available():
             return torch.Generator(device="cuda").manual_seed(base_seed + offset)
         return torch.Generator().manual_seed(base_seed + offset)

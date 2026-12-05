@@ -13,9 +13,10 @@ from cvsuite.common.fm.core import utils
 from cvsuite.common.fm.providers.base import BatchResult, RuntimeContext
 
 from .gen import (
+    GEN_PROMPT_ATTR,
+    GEN_SAMPLE_INDEX_ATTR,
     BaseGenerationModel,
     GenerationRuntime,
-    GEN_PROMPT_ATTR,
     build_generation_runtime_extra,
     generation_record_triplet,
     load_generation_runtime,
@@ -53,6 +54,7 @@ class CreateGenerationJob:
     prompt: str
     prompt_index: int
     output_key: str
+    sample_index: int
 
 
 def _int_config(config: dict[str, Any], key: str, default: int) -> int:
@@ -127,6 +129,7 @@ class BaseCreateGenerationModel(
                     prompt=prompt,
                     prompt_index=prompt_index,
                     output_key=output_key,
+                    sample_index=int(record.attributes.get(GEN_SAMPLE_INDEX_ATTR) or 0),
                 )
             )
         return jobs

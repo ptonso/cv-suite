@@ -12,8 +12,9 @@ from cvsuite.common.fm.core import utils
 from cvsuite.common.fm.providers.base import BatchResult, RuntimeContext
 
 from .gen import (
-    BaseGenerationModel,
+    GEN_SAMPLE_INDEX_ATTR,
     GEN_SOURCE_IMAGE_ATTR,
+    BaseGenerationModel,
     GenerationRuntime,
     build_generation_runtime_extra,
     generation_record_triplet,
@@ -55,6 +56,7 @@ class EditGenerationJob:
     prompt: str
     prompt_index: int
     output_key: str
+    sample_index: int
     source_image_path: Path
 
 
@@ -119,6 +121,7 @@ class BaseEditGenerationModel(
                     prompt=prompt,
                     prompt_index=prompt_index,
                     output_key=output_key,
+                    sample_index=int(record.attributes.get(GEN_SAMPLE_INDEX_ATTR) or 0),
                     source_image_path=source_image_path,
                 )
             )

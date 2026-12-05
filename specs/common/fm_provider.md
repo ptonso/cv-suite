@@ -60,6 +60,9 @@ Module metadata a provider module may expose: `DEFAULT_MODEL_ID`, `PARAMS`, `MOD
 - ocr: ensures a `text` class; writes boxes with `kind="ocr"` and text.
 - vlm: answers existing unanswered questions or creates prompt-derived ones; prepends `<image>\n` when the wrapper needs it; manages memory budgeting when `--device auto`.
 - create / edit: create jobs come from prompt-expanded records; edit jobs prefer `gen_source_image` when present; generated images are written under provider work directories before the branch output moves them.
+- create / edit: without `--width` and `--height` an edit follows the size of its source image. With a seed, every sample of every prompt gets its own offset, so `--num-images` yields different images.
+- create / edit: options resolve as provider defaults, then the `--config` YAML, then the model args given explicitly.
+- prompts: a prompt ending in `.yaml`, `.yml` or `.json`, in any case, is read as a prompt file.
 
 ## Constraints
 

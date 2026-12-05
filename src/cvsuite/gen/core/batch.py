@@ -10,6 +10,7 @@ import yaml
 
 from cvsuite.common.core import ImageRecord, Record
 from cvsuite.common.core import VisionDataset
+from cvsuite.common.io.common import resolve_record_image_path
 
 _PROMPT_FILE_EXTS = {".yaml", ".yml", ".json"}
 _SANITIZE_RE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -246,7 +247,7 @@ def expand_edit_dataset(dataset: VisionDataset, prompts: Sequence[str], num_imag
                     sample_index=sample_index,
                 )
                 record.attributes[GEN_SOURCE_RECORD_IDX_ATTR] = source_idx
-                record.attributes[GEN_SOURCE_IMAGE_ATTR] = str(source_record.image.path)
+                record.attributes[GEN_SOURCE_IMAGE_ATTR] = str(resolve_record_image_path(dataset, source_record).absolute())
                 record.attributes[GEN_SOURCE_KEY_ATTR] = key
                 expanded_records.append(record)
     meta = dict(dataset.meta)

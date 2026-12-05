@@ -198,13 +198,15 @@ def _options_to_dict(options: Any) -> dict[str, Any]:
 
 
 def _load_generation_config(ctx: RuntimeContext[Any]) -> dict[str, Any]:
-    config: dict[str, Any] = {}
-    if ctx.config_path is not None and ctx.config_path.exists():
+    """Option defaults, then the `--config` YAML, then the model args the caller set."""
+    options = _options_to_dict(ctx.options)
+    config = dict(options)
+    if ctx.config_path is not None:
         data = yaml.safe_load(ctx.config_path.read_text(encoding="utf-8")) or {}
         if not isinstance(data, dict):
             raise ValueError("Generation config YAML must contain a mapping/object at the top level.")
         config.update(data)
-    config.update(_options_to_dict(ctx.options))
+    config.update({key: options[key] for key in ctx.request.model_args})
     return config
 
 
