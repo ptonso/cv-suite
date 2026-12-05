@@ -21,11 +21,11 @@ The filter family post-processes permissive detections or segmentations, for exa
 
 ### apply
 
-Either `--config <yaml>` or at least one inline threshold: `--det-conf`, `--seg-conf`, `--nms-iou`, `--cross-class-iou`, repeatable `--class-det-conf label=value`, repeatable `--class-seg-conf label=value`; plus `--with-rgb`. Result is a filtered `VisionDataset`, with a `filter_results.yaml` summary written beside the target output area. Pose boxes pass through unfiltered.
+Either `--config <yaml>` or at least one inline threshold: `--det-conf`, `--seg-conf`, `--nms-iou`, `--cross-class-iou`, repeatable `--class-det-conf label=value`, repeatable `--class-seg-conf label=value`; plus `--with-rgb`, which reads each record's image under the dataset root and raises when it cannot. Result is a filtered `VisionDataset`. Pose boxes pass through unfiltered.
 
 ### train-logistic
 
-`--gt-src`, `--config` (optional seed config), `--out-config`, `--match-iou`, `--epochs`, `--lr`, `--l2`, `--alpha`, `--max-prune-iters`, `--min-features`, `--always-keep`, `--seed`, `--device`, `--beta`, `--conf-metric {ap,fbeta}`, `--val-split`, `--tune-nms-iou`, `--nms-grid`, `--tune-cross-class-iou`, `--cross-grid`, `--with-rgb`, `--log-dir`. Writes a learned YAML config to `--out-config`, `filter_results.yaml`, and an optional tee log.
+`--gt-src`, `--config` (optional seed config), `--out-config`, `--match-iou`, `--epochs`, `--lr`, `--l2`, `--alpha`, `--max-prune-iters`, `--min-features`, `--always-keep`, `--seed`, `--device`, `--beta`, `--conf-metric {ap,fbeta}`, `--val-split`, `--tune-nms-iou`, `--nms-grid`, `--tune-cross-class-iou`, `--cross-grid`, `--with-rgb`, `--log-dir`. Writes a learned YAML config to `--out-config`, `filter_results.yaml` beside it, and an optional tee log.
 
 ### Configuration and runtime types
 

@@ -97,11 +97,8 @@ def box_iou(b1: Array, b2: Array) -> float:
     return inter / max(a1 + a2 - inter, 1e-12)
 
 
-def load_rgb_safe(path: Path) -> Optional[Array]:
-    if not path.exists():
-        return None
+def load_rgb(path: Path) -> Array:
     img = cv2.imread(str(path), cv2.IMREAD_COLOR)
     if img is None:
-        return None
+        raise FileNotFoundError(f"Cannot read image: {path}")
     return cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-

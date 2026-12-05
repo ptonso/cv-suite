@@ -169,7 +169,7 @@ class LogisticOptimizer:
             pred_rec = perm_map[stem]
             gt_rec = gt_map[stem]
 
-            rgb = load_rgb_for_rec(pred_rec) if self.cfg.use_rgb else None
+            rgb = load_rgb_for_rec(permissive_ds, pred_rec) if self.cfg.use_rgb else None
             batch = build_batch(pred_rec, classes=permissive_ds.classes, rgb=rgb)
             batch["split"] = gt_rec.split or pred_rec.split
             gt_boxes, gt_labels = gt_boxes_labels_from_record(gt_rec, classes=gt_classes)

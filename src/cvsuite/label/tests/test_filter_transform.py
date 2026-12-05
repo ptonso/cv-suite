@@ -205,7 +205,6 @@ def test_filter_train_logistic_writes_results_and_returns_filtered_dataset(monke
             cross_grid="0.1,0.2",
             with_rgb=False,
             log_dir=None,
-            target_dir=tmp_path,
         ),
     )
 

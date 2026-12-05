@@ -296,8 +296,7 @@ def test_label_pipeline_commands_end_to_end(work: Dict[str, Path]):
     ds_det = router.ingest(src=(work["yolo_from_lm"] / "det" / "data.yaml"), from_hint="yolo", task="auto")
     ns = type("A", (), dict(
         dst=work["audit_out"],
-        split="train,val",
-        thresholds=""
+        split="train,val"
     ))
     cmd_to_audit.run(ds_det, ns)
     assert work["audit_out"].exists(), "audit did not emit report"

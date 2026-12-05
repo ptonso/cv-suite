@@ -75,7 +75,7 @@ def _summarize(records: List[Record]) -> Dict[str, Any]:
     return summary
 
 
-def run_checks(ds: VisionDataset, thresholds: Dict[str, Any]) -> Dict[str, Any]:
+def run_checks(ds: VisionDataset) -> Dict[str, Any]:
     splits = ds.by_split()
     per_split = {split: _summarize(items) for split, items in splits.items()}
 

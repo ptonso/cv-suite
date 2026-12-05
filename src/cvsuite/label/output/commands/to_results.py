@@ -42,8 +42,14 @@ def run(ds, a: argparse.Namespace):
     names = ds.classes or []
     root = ds.root
     any_kpts = any(rec.kpts for rec in selected)
+    taken: set[str] = set()
     for rec in selected:
-        stem = Path(rec.image.path).stem
+        base = stem = Path(rec.image.path).stem
+        counter = 0
+        while stem in taken:
+            counter += 1
+            stem = f"{base}_{counter}"
+        taken.add(stem)
 
         if not a.skip_annotated:
             vis = render_overlay(rec, names, names_mode=a.names_mode, imgsz=a.imgsz, root=root)

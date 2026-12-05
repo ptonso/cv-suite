@@ -5,8 +5,9 @@ import numpy as np
 
 from cvsuite.common.core import Record
 from cvsuite.common.core import VisionDataset
+from cvsuite.common.io.common import resolve_record_image_path
 
-from .utils import bbox_xyxy_from_norm, polygon_bbox, polygon_to_mask, box_iou, load_rgb_safe
+from .utils import bbox_xyxy_from_norm, polygon_bbox, polygon_to_mask, box_iou, load_rgb
 
 Array = np.ndarray
 SourceRef = Tuple[str, Optional[int], Optional[int]]  # (source_kind, box_idx, poly_idx)
@@ -199,11 +200,8 @@ def _stem_map(ds: VisionDataset) -> Dict[str, Record]:
     return out
 
 
-def load_rgb_for_rec(rec: Record) -> Optional[np.ndarray]:
-    try:
-        return load_rgb_safe(rec.image.path)
-    except Exception:
-        return None
+def load_rgb_for_rec(ds: VisionDataset, rec: Record) -> np.ndarray:
+    return load_rgb(resolve_record_image_path(ds, rec))
 
 
 def build_batch(rec: Record, classes: List[str], rgb: Optional[np.ndarray] = None) -> Dict[str, object]:

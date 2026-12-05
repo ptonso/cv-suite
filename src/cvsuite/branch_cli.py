@@ -271,7 +271,7 @@ def run_chain(dataset: VisionDataset, steps: list[Step], *, cleanup: list[str]) 
         _collect_cleanup(dataset, cleanup)
         meta = dict(dataset.meta)
         info = meta.pop("step_info", None)
-        args = {k: _plain(v) for k, v in vars(step.args).items() if k not in {"target_dir", "source_path"} and not k.startswith("_")}
+        args = {k: _plain(v) for k, v in vars(step.args).items() if k != "source_path" and not k.startswith("_")}
         meta["steps"] = [*meta.get("steps", []), {"name": step.name, "args": args, "info": info}]
         dataset.meta = meta
     dataset.meta = {**dataset.meta, "cleanup_dirs": list(cleanup)}

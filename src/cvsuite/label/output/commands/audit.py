@@ -13,13 +13,11 @@ from cvsuite.common.io.folds import require_single_fold
 def attach(p: argparse.ArgumentParser) -> None:
     p.add_argument("dst", nargs="?", type=Path, help="Optional YAML report path; prints to stdout when omitted.")
     p.add_argument("--split", default=None, help="Comma-separated splits to include (default: all).")
-    p.add_argument("--thresholds", type=str, default="", help="Optional comma-separated key=value overrides for audit thresholds.")
 
 
 def run(ds: VisionDataset, a: argparse.Namespace):
     ds = require_single_fold(ds)
     splits = [s.strip() for s in a.split.split(",") if s.strip()] if a.split else None
-    thresholds = {} if not a.thresholds else dict(kv.split("=") for kv in a.thresholds.split(",") if "=" in kv)
     subset = ds
     if splits:
         subset = VisionDataset(
@@ -29,7 +27,7 @@ def run(ds: VisionDataset, a: argparse.Namespace):
             root=ds.root,
             meta=ds.meta,
         )
-    report = run_checks(subset, thresholds=thresholds)
+    report = run_checks(subset)
 
     if a.dst:
         dst = a.dst

@@ -97,7 +97,7 @@ def _synthetic_dataset(root: Path) -> VisionDataset:
 def _audit_and_results(ds, base: Path, name: str) -> Dict[str, Path]:
     outputs: Dict[str, Path] = {}
     audit_path = base / f"{name}_audit.yaml"
-    cmd_to_audit.run(ds, Namespace(dst=audit_path, split="", thresholds=""))
+    cmd_to_audit.run(ds, Namespace(dst=audit_path, split=""))
     outputs["audit"] = audit_path
 
     res_dir = base / f"{name}_results"

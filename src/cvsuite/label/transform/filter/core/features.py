@@ -63,7 +63,7 @@ def _color_masks(h: Array, s: Array, v: Array) -> Dict[str, Array]:
         return (h >= lo) | (h <= hi)
 
     masks["yellow"] = (hue_band(1.0 / 6.0, 0.06)) & (s >= 0.25) & (v >= 0.35)
-    masks["red"] = ((hue_band(0.0, 0.06) | hue_band(1.0, 1.0))) & (s >= 0.25) & (v >= 0.35)
+    masks["red"] = hue_band(0.0, 0.06) & (s >= 0.25) & (v >= 0.35)
     masks["green"] = hue_band(1.0 / 3.0, 0.06) & (s >= 0.25) & (v >= 0.25)
     masks["blue"] = hue_band(2.0 / 3.0, 0.06) & (s >= 0.25) & (v >= 0.25)
     return masks

@@ -23,7 +23,7 @@ def attach(p: argparse.ArgumentParser) -> None:
 def _filter_records(ds: VisionDataset, flt: ThresholdFilter, load_rgb: bool) -> List[Record]:
     out: List[Record] = []
     for rec in ds.records:
-        rgb = load_rgb_for_rec(rec) if load_rgb else None
+        rgb = load_rgb_for_rec(ds, rec) if load_rgb else None
         out.append(flt.filter_record(rec, classes=ds.classes, rgb=rgb))
     return out
 

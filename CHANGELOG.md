@@ -8,6 +8,7 @@ Versions follow [semver](https://semver.org). While the major version is 0, a mi
 
 - Models are stored as plain folders in `$CVSUITE_HOME/models/<org>/<name>/`. Models downloaded by an earlier release into `hub/models--*` are downloaded again; delete the old folders to reclaim the space.
 - `cache-purge --part hub` is replaced by `--part models`, which removes the models and the hub. The `cache-list --json` and `cache-path --json` keys change to match.
+- `label audit --thresholds` is gone. It never had an effect.
 - `prep process --resize-mode square` requires `--square-mode`.
 - A provider that cannot process a record (missing or unreadable image, failed inference) stops the run with an error. It used to log a warning, mark the record done and exit 0.
 - `to-yolo` and `to-coco` refuse to write into a folder whose `data.yaml` describes the source.
@@ -33,6 +34,7 @@ Files and annotations that were lost without an error:
 - YOLO reading covers every folder of a list-valued split, `valid/` without `data.yaml`, and two-value keypoints.
 - A question answered `0` or `false` keeps its answer.
 - Instance segmentation is counted once per instance in `split` and `eda`.
+- `label to-results` keeps one file per record when stems repeat.
 - Rotated JPEGs keep their quality in `prep orient`.
 - PaddleOCR texts stay with their own boxes.
 
@@ -45,7 +47,8 @@ Commands that failed or ignored flags:
 - `vlm inspect --split train` shows records of splits such as `train2014`.
 - `to-yolo` writes `kpt_shape` for pose datasets, and its `data.yaml` names the task that the plain `labels/` folder holds.
 - `gen edit` finds the originals of a manifest source.
-- `prep process --resize-mode square` writes squares.
+- `label filter train-logistic` writes its results beside `--out-config`, and `--with-rgb` reads the real image colors.
+- `prep process --resize-mode square` writes squares, and `ops make-negatives` never shrinks a window.
 - `dim_edit` and `paddleocr --device gpu` no longer rebuild their environment over packages they never install.
 - In a wheel install, provider environments no longer import the packages of the environment running `cvsuite`.
 - PaliGemma loads with `--precision nf4`, and `flux2_klein` no longer offers it.

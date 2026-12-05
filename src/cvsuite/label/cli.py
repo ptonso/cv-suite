@@ -130,13 +130,6 @@ def _split_sources_and_rest(argv: list[str]) -> tuple[list[str], list[str]]:
     return srcs, []
 
 
-def _infer_target_dir(command_name: str, command_args: argparse.Namespace) -> Path | None:
-    dst = getattr(command_args, "dst", None)
-    if isinstance(dst, Path):
-        return dst
-    return None
-
-
 def transform_module(name: str):
     proj, mod_name = TRANSFORM_COMMANDS[name]
     return importlib.import_module(f"{TRANSFORMS_PKG}.{proj}.commands.{mod_name}")
@@ -176,11 +169,6 @@ def main(argv: list[str] | None = None) -> int:
 
     command_module = _resolve_command_module(command_name)
     parsed_command = build_parser(command_module, prog=f"{PROG} {command_name}").parse_args(command_args)
-    target_dir = _infer_target_dir(command_name, parsed_command)
-    if target_dir is not None:
-        for step in steps:
-            setattr(step.args, "target_dir", target_dir)
-
     cleanup: list[str] = []
     try:
         dataset = router.ingest_many(

@@ -62,9 +62,9 @@ def _place(rng: random.Random, record: VisionRecord, blocked: list[Rect], sizes:
         if size_from == "boxes" and sizes:
             bx1, by1, bx2, by2 = rng.choice(sizes)
             side = math.ceil(max(bx2 - bx1, by2 - by1))
-        side = max(1, min(side, rx2 - rx1, ry2 - ry1))
+        side = max(1, side)
         if rx2 - rx1 < side or ry2 - ry1 < side:
-            return None
+            continue
         x1, y1 = rng.randint(rx1, rx2 - side), rng.randint(ry1, ry2 - side)
         if _free((x1, y1, x1 + side, y1 + side), blocked):
             return x1, y1, x1 + side, y1 + side

@@ -11,7 +11,7 @@ Optimization phase (training):
 
 Logging:
 - Use --log-dir to mirror terminal output to <dir>/filter-train-logistic.log.
-- Training results are saved to <target dir>/filter_results.yaml when available.
+- Training results are saved to filter_results.yaml beside --out-config.
 """
 
 import argparse
@@ -164,7 +164,7 @@ def _run_impl(ds: VisionDataset, args: argparse.Namespace) -> VisionDataset:
     opt = LogisticOptimizer(opt_cfg)
     results = OptimizerResults()
     opt.run(gt_ds=gt_ds, permissive_ds=ds, results=results)
-    _write_results(_resolve_results_dir(args), results)
+    _write_results(Path(args.out_config).parent, results)
     cfg_path = args.out_config
 
     cfg = load_filter_config(cfg_path)
@@ -175,13 +175,6 @@ def _run_impl(ds: VisionDataset, args: argparse.Namespace) -> VisionDataset:
         load_rgb = False
     filtered = _filter_records(ds, flt, load_rgb=load_rgb)
     return VisionDataset(records=filtered, classes=ds.classes, task=ds.task, root=ds.root, meta=ds.meta)
-
-
-def _resolve_results_dir(args: argparse.Namespace) -> Path:
-    target_dir = getattr(args, "target_dir", None)
-    if target_dir:
-        return Path(target_dir)
-    return Path(args.out_config).parent
 
 
 def _write_results(out_dir: Path, results: OptimizerResults) -> None:
@@ -196,6 +189,6 @@ def _write_results(out_dir: Path, results: OptimizerResults) -> None:
 def _filter_records(ds: VisionDataset, flt: LogisticFilter, load_rgb: bool) -> List[Record]:
     out: List[Record] = []
     for rec in ds.records:
-        rgb = load_rgb_for_rec(rec) if load_rgb else None
+        rgb = load_rgb_for_rec(ds, rec) if load_rgb else None
         out.append(flt.filter_record(rec, classes=ds.classes, rgb=rgb))
     return out
