@@ -37,6 +37,7 @@ The helper `data.yaml` of `to-yolo` and `to-coco` lists the split trees present 
 - The helper `data.yaml` MUST NOT name a split tree that is absent from disk, and MUST name every split tree that is present.
 - Outputs MUST NOT expose split-assignment flags, and MUST write the splits the records carry.
 - `to-yolo --task det` on a dataset that holds only polygons MUST raise unless `--boxes-from-polygons` is given.
+- `to-yolo --task det` MUST write the pose boxes of every record without detections of its own as detections, so reboxed pose data exports as detection.
 - A review output given more than one fold MUST raise and name `split --only-fold`.
 - `inspect` MAY mutate the working dataset when filtering, and is interactive.
 

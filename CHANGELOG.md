@@ -28,7 +28,7 @@ Files and annotations that were lost without an error:
 
 - `--overwrite` through a symbolic link can no longer remove the source images.
 - `prep arrange`, `process` and `sample` keep files that share a name, and `process --transfer move` never deletes a source whose output was overwritten or is itself.
-- `label filter` and `ops rebox` keep pose boxes.
+- `label filter` keeps pose boxes, and `ops rebox` yields pose boxes, which `to-yolo` writes as pose labels, or also as detections with `--task det`.
 - `to-coco` keeps boxes that have no polygon, and refuses pose datasets, which it wrote without keypoints.
 - LabelMe round trips no longer bring back removed shapes or duplicate rectangles and points, and `remap-classes` renames keypoints with their class.
 - YOLO reading covers every folder of a list-valued split, `valid/` without `data.yaml`, and two-value keypoints.

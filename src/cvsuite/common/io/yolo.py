@@ -19,7 +19,7 @@ Example root:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import os
 from pathlib import Path
@@ -577,6 +577,18 @@ class YoloAdapter:
                 return True
         return False
 
+    @staticmethod
+    def _with_requested_detections(dataset: VisionDataset, requested: str | None, boxes_from_polygons: bool) -> VisionDataset:
+        """An explicit `det` request also takes the pose boxes of every record that has no other source of detections."""
+        if common.canonical_task_id(requested) != "det":
+            return dataset
+        records = []
+        for record in dataset.records:
+            if all(box.kind in {"pose", "seg"} for box in record.boxes) and not (boxes_from_polygons and record.polys):
+                record = replace(record, boxes=record.boxes + [replace(box, kind="det") for box in record.boxes if box.kind == "pose"])
+            records.append(record)
+        return replace(dataset, records=records)
+
     @classmethod
     def _detect_tasks(cls, dataset: VisionDataset, *, boxes_from_polygons: bool = False) -> list[str]:
         tasks: list[str] = []
@@ -615,6 +627,7 @@ class YoloAdapter:
     @classmethod
     def default_label_task(cls, dataset: VisionDataset, requested: str | None, *, boxes_from_polygons: bool = False) -> str:
         """The task that owns the plain `labels/` tree of an export."""
+        dataset = cls._with_requested_detections(dataset, requested, boxes_from_polygons)
         tasks = cls._detect_tasks(dataset, boxes_from_polygons=boxes_from_polygons)
         return cls._resolve_default_label_task(tasks, dataset.task, requested)
 
@@ -690,6 +703,7 @@ class YoloAdapter:
         dst.mkdir(parents=True, exist_ok=True)
         target_splits = {common.canonical_split_id(item) for item in splits} if splits else None
         has_vqa = cls._dataset_has_vqa(dataset, target_splits)
+        dataset = cls._with_requested_detections(dataset, task, boxes_from_polygons)
         tasks = cls._detect_tasks(dataset, boxes_from_polygons=boxes_from_polygons)
         default_task = cls._resolve_default_label_task(tasks, dataset.task, task)
         first = True

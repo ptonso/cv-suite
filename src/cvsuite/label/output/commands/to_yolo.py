@@ -60,7 +60,7 @@ def attach(p: argparse.ArgumentParser) -> None:
         "--task",
         choices=["auto", "det", "seg", "pose"],
         default="auto",
-        help="Task that should own plain labels/; auto exports all detected tasks and prefers det when multiple are present.",
+        help="Task that should own plain labels/; auto exports all detected tasks and prefers det when multiple are present. det also takes the pose boxes of records without detection boxes.",
     )
     p.add_argument("--boxes-from-polygons", action="store_true", help="Also write one detection box per polygon, taken from the polygon extent clipped to the image, so polygon-only data can be written as detection.")
     attach_link_mode(p)

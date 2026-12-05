@@ -35,6 +35,24 @@ def test_rebox_keeps_a_writable_pose_box(tmp_path: Path) -> None:
     assert len(_pose_lines(ds, tmp_path / "out")) == 1
 
 
+def test_rebox_exports_detections_when_det_is_requested(tmp_path: Path) -> None:
+    ds = _pose_dataset(tmp_path)
+    ds.records = [rebox_item(ds.records[0], mode="tight", margin=0.0, edge_tol=0.0)]
+    write_dataset(ds, tmp_path / "out", format="yolo", task="det")
+
+    assert len((tmp_path / "out/train/labels/img.txt").read_text().split()) == 5
+    assert (tmp_path / "out/train/labels_pose/img.txt").read_text()
+    assert [box.kind for box in ds.records[0].boxes] == ["pose"]
+
+
+def test_det_request_takes_one_box_from_a_record_with_both_kinds(tmp_path: Path) -> None:
+    ds = _pose_dataset(tmp_path)
+    ds.records[0].boxes.append(BBox(cx=0.5, cy=0.5, w=0.2, h=0.2, cls=0, label="person"))
+    write_dataset(ds, tmp_path / "out", format="yolo", task="det")
+
+    assert len((tmp_path / "out/train/labels/img.txt").read_text().splitlines()) == 1
+
+
 def test_filter_apply_keeps_pose_boxes(tmp_path: Path) -> None:
     parser = __import__("argparse").ArgumentParser()
     apply_cmd.attach(parser)
