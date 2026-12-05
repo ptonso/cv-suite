@@ -34,16 +34,8 @@ def compute_resize_size(
     if mode == "square":
         if square_mode == "distort":
             return size, size
-        if width == height:
-            return size, size
-        if square_mode in ("pad", "crop"):
-            if width >= height:
-                scale = size / float(width)
-            else:
-                scale = size / float(height)
-            new_w = max(1, int(round(width * scale)))
-            new_h = max(1, int(round(height * scale)))
-            return new_w, new_h
+        scale = size / float(min(width, height) if square_mode == "crop" else max(width, height))
+        return max(1, int(round(width * scale))), max(1, int(round(height * scale)))
     return width, height
 
 

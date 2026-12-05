@@ -17,6 +17,8 @@ def run_process(args: argparse.Namespace) -> None:
     else:
         resize_mode = args.resize_mode  # type: ignore[assignment]
 
+    if resize_mode == "square" and args.square_mode is None:
+        raise SystemExit("--resize-mode=square requires --square-mode.")
     if resize_mode != "square" and args.square_mode is not None:
         raise SystemExit("--square-mode is only valid with --resize-mode=square.")
 

@@ -35,7 +35,7 @@ The four `prep` commands do the real work of the branch: `arrange` normalizes fo
 
 `src`, `dst`, `--orient`, `--size`, `--resize-mode {long,short,square,cap-long,cap-short}`, `--square-mode {pad,crop,distort}`, `--grayscale`, `--to-format`, `--backend {opencv,pillow}`, `--jpeg-quality 0..100`, `--video-sample-mode {skip,collect,keep}`, `--video-sample-k`, `--video-sample-min-gap`, `--transfer {copy,move}`, `--non-image {skip,collect,keep}`, `--dry-run`, `--no-manifest`, `-v/--verbose`.
 
-- Image operation order: EXIF transpose, resize, square pad/crop/distort, grayscale, format conversion.
+- Image operation order: EXIF transpose, resize, square pad/crop/distort, grayscale, format conversion. `--resize-mode square` yields `size` x `size`: `pad` scales the long side to `size`, `crop` scales the short side and cuts the centre, `distort` scales both sides.
 - Default backend OpenCV (area interpolation when shrinking, cubic when enlarging); Pillow on request. JPEG quality defaults to 95 and is recorded with the backend in the manifest.
 - Video frames go to `_video_frames/` (`collect`) or beside the source path under `<stem>_frames/` (`keep`).
 
@@ -54,7 +54,7 @@ One or more `srcs`, `dst`, `--count` or `--frac`, `--seed` (default `0`), `--lin
 
 - `arrange`, `process` and `sample` MUST fail fast when the source is missing, is not a directory, or holds no images (or no videos, for `process`).
 - `arrange`: `--dry-run` MUST imply verbose. `--exact-dedup` and `--perceptual-dedup` MUST be mutually exclusive.
-- `process`: `--resize-mode` MUST require `--size`; `--size` without a mode MUST default to `long`; `--square-mode` MUST be valid only with `--resize-mode=square`; video mode `skip` MUST clear all video-sampling numeric parameters.
+- `process`: `--resize-mode` MUST require `--size`; `--size` without a mode MUST default to `long`; `--resize-mode=square` MUST require `--square-mode`, and `--square-mode` MUST be valid only with it; video mode `skip` MUST clear all video-sampling numeric parameters.
 - `orient`: `--batch` MUST be at least 1. `--device` MUST default to `cpu` (the `deep_orientation` venv is CPU-only) and `auto` MUST become `cpu`. The destination MUST be outside the source tree. `--dry-run` MUST only report planned actions.
 - `sample` MUST require exactly one of `--count` or `--frac`, MUST reject negative counts, MUST reject annotated datasets (use `cvsuite label sample`), and MUST reject nested directory trees (use `cvsuite class sample`) while ignoring `_non_images/`, `_video_frames/` and `manifest.yaml` so an `arrange` or `process` output can be sampled directly. Each source MUST be a flat image folder with at least one image.
 - Long-running `arrange` and `process` loops MUST show tqdm progress bars.

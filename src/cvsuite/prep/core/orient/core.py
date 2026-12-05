@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
 
-from PIL import Image, ImageFile, ImageOps
+from PIL import Image, ImageFile, ImageOps, JpegImagePlugin
 
 from cvsuite.common.core import ImageRecord, Record
 from cvsuite.common.core import VisionDataset
@@ -156,9 +156,9 @@ def _build_save_kwargs(image: Image.Image) -> dict[str, object]:
     if xmp is not None:
         kwargs["xmp"] = xmp
 
-    if image.format == "JPEG":
-        kwargs["quality"] = "keep"
-        kwargs["subsampling"] = "keep"
+    if image.format in ("JPEG", "MPO"):
+        kwargs["qtables"] = image.quantization
+        kwargs["subsampling"] = JpegImagePlugin.get_sampling(image)
 
     return kwargs
 
@@ -179,19 +179,7 @@ def _copy_or_hardlink(src: Path, dst: Path, try_hardlink: bool) -> str:
 
 def _save_with_metadata(src_path: Path, source: Image.Image, oriented: Image.Image, dst: Path) -> None:
     ensure_parent(dst)
-    save_kwargs = _build_save_kwargs(source)
-    save_format = source.format
-    try:
-        if save_format is None:
-            oriented.save(dst, **save_kwargs)
-        else:
-            oriented.save(dst, format=save_format, **save_kwargs)
-    except Exception:
-        fallback = {key: value for key, value in save_kwargs.items() if key in {"exif", "icc_profile", "dpi"}}
-        if save_format is None:
-            oriented.save(dst, **fallback)
-        else:
-            oriented.save(dst, format=save_format, **fallback)
+    oriented.save(dst, format=source.format, **_build_save_kwargs(source))
     shutil.copystat(src_path, dst)
 
 

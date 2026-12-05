@@ -8,6 +8,7 @@ Versions follow [semver](https://semver.org). While the major version is 0, a mi
 
 - Models are stored as plain folders in `$CVSUITE_HOME/models/<org>/<name>/`. Models downloaded by an earlier release into `hub/models--*` are downloaded again; delete the old folders to reclaim the space.
 - `cache-purge --part hub` is replaced by `--part models`, which removes the models and the hub. The `cache-list --json` and `cache-path --json` keys change to match.
+- `prep process --resize-mode square` requires `--square-mode`.
 - A provider that cannot process a record (missing or unreadable image, failed inference) stops the run with an error. It used to log a warning, mark the record done and exit 0.
 - `--config` files take effect: options resolve as provider defaults, then the file, then the flags you pass.
 
@@ -23,6 +24,7 @@ Files and annotations that were lost without an error:
 
 - `--overwrite` through a symbolic link can no longer remove the source images.
 - `prep arrange`, `process` and `sample` keep files that share a name, and `process --transfer move` never deletes a source whose output was overwritten or is itself.
+- Rotated JPEGs keep their quality in `prep orient`.
 - PaddleOCR texts stay with their own boxes.
 
 Commands that failed or ignored flags:
@@ -31,6 +33,7 @@ Commands that failed or ignored flags:
 - `flux2_klein` and `qwen_image_edit` follow the size of the source image, and `--num-images` with a seed gives different images.
 - `.yml` and `.json` prompt files are read as files.
 - `gen edit` finds the originals of a manifest source.
+- `prep process --resize-mode square` writes squares.
 - `dim_edit` and `paddleocr --device gpu` no longer rebuild their environment over packages they never install.
 - In a wheel install, provider environments no longer import the packages of the environment running `cvsuite`.
 - PaliGemma loads with `--precision nf4`, and `flux2_klein` no longer offers it.
