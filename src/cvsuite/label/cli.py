@@ -71,7 +71,7 @@ def _resolve_command_module(command_name: str):
 USAGE = "usage: cvsuite label <src> [<src> ...] [ingest opts] [<transform> <transform args>]... <command> [args]"
 EXAMPLES = [
     "cvsuite label ./yolo to-coco ./coco",
-    'cvsuite label ./images ground --provider gdino --prompt "car,person" split --val-frac 0.2 to-yolo ./out',
+    'cvsuite label ./images ground --provider gdino --prompt "red car" split --val-frac 0.2 to-yolo ./out',
     "cvsuite label ./raw select --min-box-px 20 --empty drop sample --count 500 to-results ./preview",
 ]
 SUMMARY = (

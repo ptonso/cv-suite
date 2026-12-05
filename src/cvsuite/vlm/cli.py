@@ -51,7 +51,7 @@ EXAMPLES = [
 SUMMARY = (
     "Reads an image folder or a vision-language dataset, runs at most one VLM transform, and writes the result\n"
     "with exactly one output command. Without a transform it converts between the formats. An output refuses a\n"
-    "destination that already holds files unless --overwrite."
+    "destination that already holds files."
 )
 
 

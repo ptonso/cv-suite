@@ -21,10 +21,9 @@ cvsuite prep process ./clean \
     ./normalized
 
 # pool several folders and sample a flat set
-cvsuite prep sample ./a ./b ./c \
+cvsuite prep sample ./a ./b ./c ./sampled \
     --count 300 \
-    --link-mode hard \
-    ./sampled
+    --link-mode hard
 ```
 
 `arrange` -> `process` -> `sample` chains directly: `sample` skips the
@@ -181,7 +180,7 @@ cvsuite gen create --provider flux --prompt "a red fox in the snow" to-dst ./fox
 cvsuite gen create --provider flux --prompt prompts.yaml --num-images 4 to-dst ./out-dir
 
 # edit existing images (reuses label-style ingest for annotated sources)
-cvsuite gen edit ./photos --prompt "make it night, keep the layout" to-dst ./edited
+cvsuite gen edit ./photos --provider qwen_image_edit --prompt "make it night, keep the layout" to-dst ./edited
 ```
 
 Provider-specific knobs go through repeatable `--model-arg key=value`; `--width` / `--height` override any size passed that way.
@@ -239,7 +238,7 @@ YAML
 
 cvsuite label ./raw \
     select --min-box-px 20 --exclude-name 'rec1' --empty drop \
-    remap-classes --map classes.yaml --others other \
+    remap-classes --map classes.yaml --others other --empty drop \
     split --group-by 'dir:0' --val-frac 0.2 \
     to-yolo ./out
 ```
@@ -288,5 +287,5 @@ cvsuite label ./dataset ops make-negatives --emit box --label background --size-
 `crop-dets --pad-type shift` cuts a square of real surrounding pixels around each box, slid inside the image, with no padding. `--margin-px` adds pixels on each side and `--manifest` records where every crop came from.
 
 ```bash
-cvsuite label ./dataset ops crop-dets --imgsz 224 --pad-type shift --margin-px 8 --manifest crops.json to-class-dir ./crops
+cvsuite label ./dataset ops crop-dets --imgsz 224 --pad-type shift --margin-px 8 --manifest crops.json to-labelme ./crops
 ```
