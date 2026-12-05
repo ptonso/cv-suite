@@ -6,7 +6,7 @@ from pathlib import Path
 
 from cvsuite.common.sampling import sample_size, take
 
-from ..actions import Action, apply_actions
+from ..actions import Action, allocate_dst, apply_actions, holds_other_content
 from ..config import SampleConfig
 from ..fs import PREP_ARTIFACT_NAMES, is_image
 from ..logging import Logger
@@ -96,23 +96,6 @@ def _collect_entries(config: SampleConfig, logger: Logger) -> list[SampleEntry]:
     return entries
 
 
-def _next_flat_dst(dst: Path, used_names: set[str], name: str) -> Path:
-    candidate = dst / name
-    if candidate.name not in used_names:
-        used_names.add(candidate.name)
-        return candidate
-
-    stem = candidate.stem
-    suffix = candidate.suffix
-    counter = 1
-    while True:
-        alt = dst / f"{stem}_{counter}{suffix}"
-        if alt.name not in used_names:
-            used_names.add(alt.name)
-            return alt
-        counter += 1
-
-
 def run_sample_core(config: SampleConfig) -> None:
     logger = Logger(verbose=config.verbose)
     entries = _collect_entries(config, logger)
@@ -121,11 +104,11 @@ def run_sample_core(config: SampleConfig) -> None:
     selected = sorted((entries[idx] for idx in indices), key=lambda entry: str(entry.src))
     logger.info(f"Selected {len(selected)} pooled images for sampling.")
 
-    used_names: set[str] = set()
+    taken: set[Path] = set()
     actions: list[Action] = []
     kind = "link" if config.link_mode == "hard" else "copy"
     for entry in selected:
-        dst = _next_flat_dst(config.dst, used_names, entry.name)
+        dst = allocate_dst(config.dst / entry.name, taken, holds_other_content(entry.src))
         actions.append(Action(kind=kind, src=entry.src, dst=dst, reason=None))
 
     apply_actions(actions, config.link_mode, config.dry_run, logger)

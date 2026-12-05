@@ -12,6 +12,7 @@ import cvsuite.label.output.commands.to_coco as cmd_to_coco
 import cvsuite.label.output.commands.to_yolo as cmd_to_yolo
 from cvsuite.common.core import BBox, Classification, ImageInfo, Polygon, VisionDataset, VisionRecord
 from cvsuite.common.io import write_dataset
+from cvsuite.common.io.common import OutputClaims
 
 POLY = [(0.1, 0.1), (0.5, 0.1), (0.5, 0.5)]
 
@@ -123,3 +124,15 @@ def test_class_dir_nested_class_folders_do_not_conflict(tmp_path: Path) -> None:
     dst = tmp_path / "out"
     write_dataset(VisionDataset(records=records, classes=["floors", "floors/drain"], root=tmp_path), dst, format="class-dir")
     assert sorted(p.relative_to(dst).as_posix() for p in dst.rglob("*.jpg")) == ["floors/1.jpg", "floors/drain/0.jpg"]
+
+
+def test_overwrite_refuses_the_source_folder_reached_through_a_symlinked_parent(tmp_path: Path) -> None:
+    real = tmp_path / "real"
+    (tmp_path / "alias").symlink_to(real, target_is_directory=True)
+    ds = dataset(real, ["a.jpg"])
+    claims = OutputClaims.for_dataset(ds, overwrite=True)
+
+    with pytest.raises(ValueError, match="source images"):
+        claims.claim(tmp_path / "alias" / "src")
+
+    assert (real / "src" / "a.jpg").is_file()

@@ -21,6 +21,8 @@ Versions follow [semver](https://semver.org). While the major version is 0, a mi
 
 Files and annotations that were lost without an error:
 
+- `--overwrite` through a symbolic link can no longer remove the source images.
+- `prep arrange`, `process` and `sample` keep files that share a name, and `process --transfer move` never deletes a source whose output was overwritten or is itself.
 - PaddleOCR texts stay with their own boxes.
 
 Commands that failed or ignored flags:

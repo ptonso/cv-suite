@@ -8,6 +8,7 @@ from tqdm import tqdm
 
 ImageFile.LOAD_TRUNCATED_IMAGES = True
 
+from ..actions import allocate_dst
 from ..config import ProcessConfig
 from ..fs import PREP_NON_IMAGE_DIR, ensure_parent, is_image, iter_files, require_image_source
 from ..logging import Logger
@@ -48,13 +49,30 @@ def handle_non_image(
         logger.info(f"[NON-IMAGE {config.transfer.upper()}] {path} -> {dst}")
 
 
+def plan_outputs(images: list[tuple[Path, Path]], config: ProcessConfig) -> list[tuple[Path, Path]]:
+    """Pair every source with an output that no other output, and no other source still to be read, holds."""
+    sources = {path.resolve() for path, _ in images}
+    taken: set[Path] = set()
+    planned = []
+    for path, rel in images:
+        own = path.resolve()
+        dst = allocate_dst(
+            resolve_output_path(rel, config.dst, config.to_format),
+            taken,
+            lambda candidate: candidate.resolve() != own and candidate.resolve() in sources,
+        )
+        if config.transfer == "move" and dst.resolve() == own:
+            raise SystemExit(f"--transfer move would write {path} onto itself and then delete it. Use another destination or --transfer copy.")
+        planned.append((path, dst))
+    return planned
+
+
 def run_process_core(config: ProcessConfig) -> None:
     require_image_source(config.src, allow_video=True)
     logger = Logger(verbose=config.verbose)
     frame_entries, temp_dirs = sample_video_frames(config, logger)
 
-    def _process_image(path: Path, rel: Path) -> None:
-        dst = resolve_output_path(rel, config.dst, config.to_format)
+    def _process_image(path: Path, dst: Path) -> None:
         ops = []
         if config.orient:
             ops.append("orient")
@@ -97,17 +115,14 @@ def run_process_core(config: ProcessConfig) -> None:
             path.unlink()
 
     try:
-        paths = sorted(iter_files(config.src))
-        for path in tqdm(paths, desc="Processing files", unit=" file"):
-            rel = path.relative_to(config.src)
-            if not is_image(path):
-                handle_non_image(path, rel, config, logger)
-                continue
-            _process_image(path, rel)
-
-        if frame_entries:
-            for frame_path, rel in tqdm(frame_entries, desc="Processing frames", unit=" frame"):
-                _process_image(frame_path, rel)
+        images, others = [], []
+        for path in sorted(iter_files(config.src)):
+            (images if is_image(path) else others).append((path, path.relative_to(config.src)))
+        planned = plan_outputs(images + frame_entries, config)
+        for path, rel in others:
+            handle_non_image(path, rel, config, logger)
+        for path, dst in tqdm(planned, desc="Processing files", unit=" file"):
+            _process_image(path, dst)
     finally:
         for tmp in temp_dirs:
             shutil.rmtree(tmp, ignore_errors=True)

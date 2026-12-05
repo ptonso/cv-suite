@@ -47,7 +47,7 @@ Import the router from `cvsuite.common.io`, never from `cvsuite.common.core`: `i
 
 ### Output claims
 
-`write_dataset` builds one `OutputClaims` per call from `overwrite` and the folders of the dataset's source images, and hands it to the writer. Before its first write into a directory or file, a writer calls `claims.claim(path)`:
+`write_dataset` builds one `OutputClaims` per call from `overwrite` and the folders of the dataset's source images, and hands it to the writer. Claimed paths and source folders are compared by their real paths, so a symbolic link in a parent folder cannot hide that they are the same place. Before its first write into a directory or file, a writer calls `claims.claim(path)`:
 
 - A path that is absent or empty is claimed.
 - A dirty path raises `FileExistsError` naming the path and `--overwrite`.

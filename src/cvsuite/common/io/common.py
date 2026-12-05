@@ -212,7 +212,7 @@ class OutputClaims:
 
     def __init__(self, overwrite: bool = False, source_dirs: Iterable[str | Path] = ()) -> None:
         self.overwrite = overwrite
-        self._source_dirs = frozenset(os.path.abspath(item) for item in source_dirs)
+        self._source_dirs = frozenset(os.path.realpath(item) for item in source_dirs)
         self._claimed: set[str] = set()
 
     @classmethod
@@ -220,7 +220,7 @@ class OutputClaims:
         return cls(overwrite, {resolve_record_image_path(dataset, r).parent for r in dataset.records if r.image is not None})
 
     def claim(self, path: Path) -> Path:
-        key = os.path.abspath(path)
+        key = os.path.realpath(path)
         if key in self._claimed or any(key.startswith(owned + os.sep) for owned in self._claimed):
             return path
         if any(owned.startswith(key + os.sep) for owned in self._claimed):

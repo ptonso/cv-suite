@@ -45,6 +45,7 @@ It is written under `dst/<dst_subdir>/` when `--dst-subdir` is set, else under `
 
 - Dry run MUST log planned actions and MUST NOT touch the filesystem.
 - Filename collisions in flat output MUST be resolved with `_1`, `_2`, and so on.
+- No prep command MAY let two sources write one output file. `arrange`, `process` and `sample` give a colliding name the next free suffix, and a rerun lands on an existing file that already holds the same content. `process --transfer move` MUST raise when an output is its own source.
 - `process --transfer move` MUST delete the source image only after the output write succeeds.
 - If OpenCV is unavailable, video sampling in `process` MUST log an error and yield no frames instead of failing the command.
 - `orient` rewrites MUST preserve, as far as PIL allows: EXIF orientation normalized to `1`, ICC profile, dpi, xmp, and JPEG quality and subsampling `"keep"`. Stat metadata MUST be copied from the source after rewrite. Unchanged images MAY remain byte-identical via hardlink or copy.

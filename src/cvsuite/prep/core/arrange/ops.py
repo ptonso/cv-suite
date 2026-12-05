@@ -5,7 +5,7 @@ from typing import Iterable, Optional, Sequence
 import imagehash
 from tqdm import tqdm
 
-from ..actions import Action
+from ..actions import Action, allocate_dst, holds_other_content
 from ..config import FlattenMode, ArrangeConfig, NonImagePolicy
 from ..fs import PREP_MANIFEST_NAME, PREP_NON_IMAGE_DIR, file_hash, file_size, is_image, iter_files, perceptual_hash
 from ..logging import Logger
@@ -218,6 +218,7 @@ def route_non_images(entries: Sequence[FileEntry], policy: NonImagePolicy) -> No
 
 def build_actions(config: ArrangeConfig, entries: Iterable[FileEntry]) -> list[Action]:
     actions: list[Action] = []
+    taken: set[Path] = set()
     for entry in entries:
         if not entry.keep:
             if entry.is_duplicate:
@@ -240,7 +241,7 @@ def build_actions(config: ArrangeConfig, entries: Iterable[FileEntry]) -> list[A
                 )
             continue
         rel_dst = Path(config.dst_subdir) / entry.rel_dst if config.dst_subdir else entry.rel_dst
-        dst = config.dst / rel_dst
+        dst = allocate_dst(config.dst / rel_dst, taken, holds_other_content(entry.src))
         if config.link_mode == "copy":
             kind = "copy"
         elif config.link_mode == "move":

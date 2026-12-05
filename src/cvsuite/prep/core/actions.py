@@ -1,6 +1,7 @@
+import filecmp
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, Sequence
+from typing import Callable, Literal, Sequence
 
 from .config import LinkMode
 from .fs import materialize_files
@@ -16,6 +17,21 @@ class Action:
     src: Path | None
     dst: Path | None
     reason: str | None = None
+
+
+def allocate_dst(candidate: Path, taken: set[Path], occupied: Callable[[Path], bool]) -> Path:
+    """The first of `name`, `name_1`, `name_2`, ... that this run has not planned and `occupied` leaves free."""
+    path, counter = candidate, 0
+    while path in taken or occupied(path):
+        counter += 1
+        path = candidate.with_name(f"{candidate.stem}_{counter}{candidate.suffix}")
+    taken.add(path)
+    return path
+
+
+def holds_other_content(src: Path) -> Callable[[Path], bool]:
+    """Occupancy test that lets a rerun land on its own earlier copy of `src`."""
+    return lambda path: path.exists() and not (path.is_file() and filecmp.cmp(src, path, shallow=False))
 
 
 def apply_actions(

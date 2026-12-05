@@ -109,6 +109,7 @@ def materialize_files(
     pairs: Iterable[tuple[Path, Path]],
     mode: LinkMode,
 ) -> None:
+    pairs = [(src, dst) for src, dst in pairs if src.resolve() != dst.resolve()]
     if mode == "copy":
         materialize_files_copy(pairs)
     elif mode == "move":
