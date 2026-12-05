@@ -25,8 +25,8 @@ def _ultra_root(root: Path, *, with_labels: bool, task_dir: str = "labels") -> P
 
 def test_yolo_reads_ultralytics_images_split_layout(tmp_path: Path) -> None:
     ds = router.ingest(_ultra_root(tmp_path / "ds", with_labels=True))
-    assert len(ds.records) == 6  # train + val both point at images/train
-    assert sum(len(r.boxes) for r in ds.records) == 6
+    assert [r.split for r in ds.records] == ["train"] * 3  # val lists images/train too, which is read once
+    assert sum(len(r.boxes) for r in ds.records) == 3
 
 
 def test_yolo_fails_loud_when_images_have_no_labels(tmp_path: Path) -> None:

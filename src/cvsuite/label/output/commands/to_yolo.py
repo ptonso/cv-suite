@@ -11,9 +11,10 @@ from cvsuite.common.core import VisionDataset
 from cvsuite.common.io import write_dataset
 from cvsuite.common.io.attach import attach_link_mode, attach_overwrite_flag
 from cvsuite.common.io.folds import fold_targets
+from cvsuite.common.io.yolo import YoloAdapter
 
 from cvsuite.common.stats import attach_with_stats_flag, build_label_stats, emit_stats_yaml, make_export_context
-from cvsuite.label.core.schema import write_data_yaml
+from cvsuite.label.core.schema import refuse_source_manifest, write_data_yaml
 
 
 def _present_splits(dst: Path) -> list[str]:
@@ -46,22 +47,11 @@ def _canonical_task(raw: str) -> str:
     return value
 
 
-def _yaml_task_name(ds, requested: str, boxes_from_polygons: bool = False) -> str:
-    if requested == "det":
-        return "det"
-    if requested == "seg":
-        return "seg"
-    if requested == "pose":
-        return "pose"
-    if any(box.kind not in {"pose", "seg"} for record in ds.records for box in record.boxes):
-        return "det"
-    if boxes_from_polygons and any(record.polys for record in ds.records):
-        return "det"
-    if any(record.kpts for record in ds.records):
-        return "pose"
-    if any(record.polys for record in ds.records):
-        return "seg"
-    return "det"
+def _kpt_shape(ds) -> list[int]:
+    counts = sorted({len(keypoints.points) for record in ds.records for keypoints in record.kpts})
+    if len(counts) != 1:
+        raise ValueError(f"YOLO pose needs one keypoint count for every instance, got {counts}.")
+    return [counts[0], 3]
 
 
 def attach(p: argparse.ArgumentParser) -> None:
@@ -82,6 +72,9 @@ def run(ds, a: argparse.Namespace):
     task_arg = getattr(a, "task", "auto")
     boxes_from_polygons = bool(getattr(a, "boxes_from_polygons", False))
     for fold_ds, dst in fold_targets(ds, a.dst):
+        refuse_source_manifest(fold_ds, dst / "data.yaml")
+        owner = YoloAdapter.default_label_task(fold_ds, _canonical_task(task_arg), boxes_from_polygons=boxes_from_polygons)
+        kpt_shape = _kpt_shape(fold_ds) if owner == "pose" else None
         write_dataset(
             fold_ds,
             dst,
@@ -95,8 +88,9 @@ def run(ds, a: argparse.Namespace):
             dst / "data.yaml",
             root=dst,
             classes=fold_ds.classes,
-            task=_yaml_task_name(fold_ds, task_arg, boxes_from_polygons),
+            task={"inst-seg": "seg", "pose": "pose"}.get(owner, "det"),
             split_paths=_yaml_split_paths(dst),
+            kpt_shape=kpt_shape,
         )
         if bool(getattr(a, "with_stats", False)):
             ctx = make_export_context(branch="label", command="to-yolo", dst=dst)

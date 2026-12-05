@@ -10,6 +10,9 @@ Versions follow [semver](https://semver.org). While the major version is 0, a mi
 - `cache-purge --part hub` is replaced by `--part models`, which removes the models and the hub. The `cache-list --json` and `cache-path --json` keys change to match.
 - `prep process --resize-mode square` requires `--square-mode`.
 - A provider that cannot process a record (missing or unreadable image, failed inference) stops the run with an error. It used to log a warning, mark the record done and exit 0.
+- `to-yolo` and `to-coco` refuse to write into a folder whose `data.yaml` describes the source.
+- A YOLO image folder listed under several splits is read once.
+- A pose export needs the same keypoint count on every instance.
 - `--config` files take effect: options resolve as provider defaults, then the file, then the flags you pass.
 
 ### Fixed
@@ -27,6 +30,7 @@ Files and annotations that were lost without an error:
 - `label filter` and `ops rebox` keep pose boxes.
 - `to-coco` keeps boxes that have no polygon, and refuses pose datasets, which it wrote without keypoints.
 - LabelMe round trips no longer bring back removed shapes or duplicate rectangles and points, and `remap-classes` renames keypoints with their class.
+- YOLO reading covers every folder of a list-valued split, `valid/` without `data.yaml`, and two-value keypoints.
 - A question answered `0` or `false` keeps its answer.
 - Instance segmentation is counted once per instance in `split` and `eda`.
 - Rotated JPEGs keep their quality in `prep orient`.
@@ -37,6 +41,7 @@ Commands that failed or ignored flags:
 - `prep arrange --unzip` extracts `.zip` and `.tar` archives found under the source.
 - `flux2_klein` and `qwen_image_edit` follow the size of the source image, and `--num-images` with a seed gives different images.
 - `.yml` and `.json` prompt files are read as files.
+- `to-yolo` writes `kpt_shape` for pose datasets, and its `data.yaml` names the task that the plain `labels/` folder holds.
 - `gen edit` finds the originals of a manifest source.
 - `prep process --resize-mode square` writes squares.
 - `dim_edit` and `paddleocr --device gpu` no longer rebuild their environment over packages they never install.

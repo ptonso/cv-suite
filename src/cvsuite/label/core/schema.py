@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+import os
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -101,12 +102,22 @@ def read_data_yaml(path: Path) -> DataYaml:
     splits = _resolve_split_paths(path, root, data)
     return DataYaml(path=path, task=task, names=names, root=root, splits=splits, raw=data, task_raw=task_raw)
 
-def write_data_yaml(path: Path, root: Path, classes: List[str], task: str, split_paths: Dict[str, str] | None = None) -> None:
+SOURCE_MANIFESTS_META = "source_manifests"
+
+
+def refuse_source_manifest(dataset: Any, path: Path) -> None:
+    if os.path.realpath(path) in dataset.meta.get(SOURCE_MANIFESTS_META, []):
+        raise ValueError(f"Refusing to replace {path}: it describes the source of this run. Write to another folder.")
+
+
+def write_data_yaml(path: Path, root: Path, classes: List[str], task: str, split_paths: Dict[str, str] | None = None, kpt_shape: List[int] | None = None) -> None:
     obj: Dict[str, Any] = {
         "path": str(root),
         "names": classes,
         "task": task,
     }
+    if kpt_shape:
+        obj["kpt_shape"] = kpt_shape
     obj.update(split_paths or {"train": "train/images", "val": "val/images", "test": "test/images"})
     path.write_text(yaml.safe_dump(obj, sort_keys=False, allow_unicode=True), encoding="utf-8")
 

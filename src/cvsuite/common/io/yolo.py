@@ -107,6 +107,12 @@ def _class_names(raw: object, path: Path) -> list[str]:
     return [str(item) for item in raw or []]
 
 
+def _folder_split(images: Path) -> str:
+    """The split an image folder is named after, in either layout, or an empty string."""
+    name = images.parent.name if images.name == "images" else images.name
+    return common.canonical_split_id(name, default="")
+
+
 def _read_data_yaml(path: Path) -> DataYaml:
     data = common.read_yaml(path) or {}
     if not isinstance(data, dict):
@@ -278,26 +284,26 @@ def _parse_seg(lines: list[str], classes: list[str]) -> tuple[list[Polygon], lis
     return polys, boxes
 
 
-def _parse_pose(lines: list[str], classes: list[str]) -> tuple[list[BBox], list[Keypoints]]:
+def _parse_pose(lines: list[str], classes: list[str], dims: int = 3) -> tuple[list[BBox], list[Keypoints]]:
     boxes: list[BBox] = []
     keypoints_sets: list[Keypoints] = []
     for line in lines:
         parts = line.split()
-        if len(parts) < 8:
-            raise ValueError(f"Invalid pose triple count in YOLO label line: {line}")
+        if len(parts) < 5 + dims:
+            raise ValueError(f"Invalid pose keypoint count in YOLO label line: {line}")
         cls_idx = int(parts[0])
         cx, cy, w, h = map(float, parts[1:5])
         rest = list(map(float, parts[5:]))
-        if len(rest) % 3 != 0:
-            raise ValueError(f"Invalid pose triple count in YOLO label line: {line}")
-        triples = [(rest[i], rest[i + 1], rest[i + 2]) for i in range(0, len(rest), 3)]
+        if len(rest) % dims != 0:
+            raise ValueError(f"Invalid pose keypoint count in YOLO label line: {line}")
+        triples = [(rest[i], rest[i + 1], rest[i + 2] if dims == 3 else 2.0) for i in range(0, len(rest), dims)]
         label = classes[cls_idx] if 0 <= cls_idx < len(classes) else None
         boxes.append(BBox(cx=cx, cy=cy, w=w, h=h, cls=cls_idx, label=label, kind="pose"))
         keypoints_sets.append(Keypoints(points=triples, cls=cls_idx, label=label, kind="pose"))
     return boxes, keypoints_sets
 
 
-def _infer_task_from_label_files(label_dirs: list[Path], *, pose_hint: bool = False) -> str | None:
+def _infer_task_from_label_files(label_dirs: list[Path], *, pose_hint: bool = False, kpt_dims: int = 3) -> str | None:
     scores = {"det": 0, "inst-seg": 0, "pose": 0}
     examined = 0
     for label_dir in label_dirs:
@@ -313,7 +319,7 @@ def _infer_task_from_label_files(label_dirs: list[Path], *, pose_hint: bool = Fa
                     scores["det"] += 1
                 if count >= 7 and (count - 1) % 2 == 0:
                     scores["inst-seg"] += 2
-                if count >= 8 and (count - 5) % 3 == 0:
+                if count >= 5 + kpt_dims and (count - 5) % kpt_dims == 0:
                     scores["pose"] += 2
             if examined >= 25 or sum(scores.values()) >= 8:
                 break
@@ -374,6 +380,7 @@ class YoloAdapter:
         *,
         classes: list[str],
         vqa_dir: Path | None = None,
+        kpt_dims: int = 3,
     ) -> list[VisionRecord]:
         records: list[VisionRecord] = []
         for img in sorted(img_dir.glob("*")):
@@ -392,7 +399,7 @@ class YoloAdapter:
                 if task == "inst-seg":
                     polys, boxes = _parse_seg(lines, classes)
                 elif task == "pose":
-                    boxes, kpts = _parse_pose(lines, classes)
+                    boxes, kpts = _parse_pose(lines, classes, kpt_dims)
                 else:
                     boxes = _parse_det(lines, classes)
             vqas = _read_vqas(vqa_dir / f"{img.stem}.txt") if vqa_dir is not None else []
@@ -413,8 +420,9 @@ class YoloAdapter:
 
     @classmethod
     def _ingest_split_tree(cls, root: Path, *, task: str, splits: list[str] | None, classes: list[str] | None = None) -> VisionDataset:
-        available_splits = [name for name in ("train", "val", "test") if (root / name / "images").exists()]
-        use_splits = splits or available_splits or ["train"]
+        wanted = {common.canonical_split_id(item) for item in splits or []}
+        use_splits = [name for name in ("train", "val", "valid", "test") if (root / name / "images").exists() and (not wanted or common.canonical_split_id(name) in wanted)]
+        use_splits = use_splits or list(splits or ["train"])
         class_list = list(classes or [])
         if task == "auto":
             label_dirs: list[Path] = []
@@ -440,7 +448,7 @@ class YoloAdapter:
         labels_matched = 0
         checked_dirs: list[Path] = []
         for split in use_splits:
-            tree = _locate_split_tree(root, common.canonical_split_id(split), resolved_task)
+            tree = _locate_split_tree(root, split, resolved_task)
             records.extend(cls._scan_split(tree["images"], tree["labels"], common.canonical_split_id(split), resolved_task, root, classes=class_list, vqa_dir=tree["vqa"]))
             labels_matched += _labels_matched(tree["images"], tree["labels"])
             checked_dirs.append(tree["labels"])
@@ -457,10 +465,13 @@ class YoloAdapter:
         meta = _read_data_yaml(data_yaml_path)
         use_splits = splits or list(meta.splits.keys()) or ["train"]
         pose_hint = bool(meta.raw.get("kpt_shape") or meta.raw.get("keypoints"))
+        kpt_shape = meta.raw.get("kpt_shape")
+        kpt_dims = int(kpt_shape[1]) if kpt_shape else 3
 
-        def dirs_for(split: str) -> dict[str, Path]:
-            img_dirs = meta.splits.get(split) or []
-            img_dir = img_dirs[0] if img_dirs else (meta.root / split / "images")
+        def dirs_for(split: str) -> list[dict[str, Path]]:
+            return [tree_for(img_dir) for img_dir in meta.splits.get(split) or [meta.root / split / "images"]]
+
+        def tree_for(img_dir: Path) -> dict[str, Path]:
             base = img_dir.parent
             ultra_root = img_dir.parent.parent if img_dir.parent.name == "images" else None
 
@@ -483,8 +494,7 @@ class YoloAdapter:
         if task == "auto":
             found_task_specific: set[str] = set()
             label_dirs: list[Path] = []
-            for split in use_splits:
-                dirs = dirs_for(split)
+            for dirs in (tree for split in use_splits for tree in dirs_for(split)):
                 if dirs["labels_seg"].exists():
                     found_task_specific.add("inst-seg")
                     label_dirs.append(dirs["labels_seg"])
@@ -501,25 +511,30 @@ class YoloAdapter:
             if len(found_task_specific) == 1:
                 resolved_task = next(iter(found_task_specific))
             else:
-                resolved_task = _infer_task_from_label_files(label_dirs, pose_hint=pose_hint) or meta.task or "det"
+                resolved_task = _infer_task_from_label_files(label_dirs, pose_hint=pose_hint, kpt_dims=kpt_dims) or meta.task or "det"
         else:
             resolved_task = common.canonical_task_id(task, allow_auto=False)
 
         records: list[VisionRecord] = []
         labels_matched = 0
         checked_dirs: list[Path] = []
-        for split in use_splits:
-            dirs = dirs_for(common.canonical_split_id(split))
+        folders: dict[Path, tuple[str, dict[str, Path]]] = {}
+        for split in map(common.canonical_split_id, use_splits):
+            for dirs in dirs_for(split):
+                if dirs["images"] not in folders or _folder_split(dirs["images"]) == split:
+                    folders[dirs["images"]] = (split, dirs)
+        for split, dirs in folders.values():
             lbl_dir = _labels_dir_from_images(dirs["images"], resolved_task, default_task=None)
             records.extend(
                 cls._scan_split(
                     dirs["images"],
                     lbl_dir,
-                    common.canonical_split_id(split),
+                    split,
                     resolved_task,
                     meta.root,
                     classes=meta.names,
                     vqa_dir=dirs["labels_vqa"],
+                    kpt_dims=kpt_dims,
                 )
             )
             labels_matched += _labels_matched(dirs["images"], lbl_dir)
@@ -596,6 +611,12 @@ class YoloAdapter:
         if dataset_task and dataset_task in tasks:
             return dataset_task
         return tasks[0]
+
+    @classmethod
+    def default_label_task(cls, dataset: VisionDataset, requested: str | None, *, boxes_from_polygons: bool = False) -> str:
+        """The task that owns the plain `labels/` tree of an export."""
+        tasks = cls._detect_tasks(dataset, boxes_from_polygons=boxes_from_polygons)
+        return cls._resolve_default_label_task(tasks, dataset.task, requested)
 
     @classmethod
     def _write_item(

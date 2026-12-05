@@ -10,6 +10,7 @@ from cvsuite.common.io.folds import fold_targets
 
 from cvsuite.common.core.utils import write_yaml
 from cvsuite.common.stats import attach_with_stats_flag, build_label_stats, emit_stats_yaml, make_export_context
+from cvsuite.label.core.schema import refuse_source_manifest
 
 
 def attach(p: argparse.ArgumentParser) -> None:
@@ -36,6 +37,7 @@ def run(ds, a: argparse.Namespace):
         raise SystemExit(f"to-coco writes a directory, not a file: {a.dst}")
     coco_style = bool(getattr(a, "coco_style", False))
     for fold_ds, dst in fold_targets(ds, a.dst):
+        refuse_source_manifest(fold_ds, dst / "data.yaml")
         dst.mkdir(parents=True, exist_ok=True)
         write_dataset(
             fold_ds,

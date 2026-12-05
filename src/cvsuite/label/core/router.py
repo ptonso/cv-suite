@@ -13,6 +13,7 @@ from cvsuite.common.io import read_dataset
 
 from cvsuite.common.core.enums import IMG_EXTS
 from cvsuite.common.core import normalize_dataset
+from cvsuite.label.core.schema import SOURCE_MANIFESTS_META
 
 Fmt = Literal["yolo", "labelme", "coco", "images", "unstructured", "class-dir", "semseg-mask"]
 
@@ -225,6 +226,7 @@ def ingest_many(
             merged_records.append(merged)
 
     meta = {
+        SOURCE_MANIFESTS_META: [path for dataset in datasets for path in dataset.meta[SOURCE_MANIFESTS_META]],
         "multisrc": True,
         "sources": [str(src) for src in srcs],
         "source_formats": [
@@ -260,6 +262,8 @@ def ingest(
         images_dir=list(images_dir or []),
     )
     dataset.meta.setdefault("format", fmt)
+    manifests = (src, src / "data.yaml", dataset.round_trip.get("yolo", {}).get("data_yaml"))
+    dataset.meta[SOURCE_MANIFESTS_META] = [os.path.realpath(path) for path in manifests if path and os.path.isfile(path)]
     if dataset.source_format is None:
         dataset.source_format = _io_format(fmt)
     _assign_split_if_missing(dataset, "train")

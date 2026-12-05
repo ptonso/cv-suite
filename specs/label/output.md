@@ -25,10 +25,12 @@ Label outputs write the dataset as annotation formats (`to-yolo`, `to-labelme`, 
 
 The three format outputs call `fold_targets(dataset, dst)` and write each yielded dataset to its destination with `write_dataset` and the matching format id, passing `--overwrite` as its `overwrite` argument. Without folds, that is one dataset and `dst`. With folds, each `<dst>/fold<i>` gets its own `data.yaml` and, with `--with-stats`, its own `stats.yaml`. A destination that an earlier run filled raises unless `--overwrite` is given, and `--overwrite` replaces the trees this run writes ([output claims](../common/io.md#output-claims)). `--coco-style` writes every split of a fold in one `write_dataset` call.
 
-The helper `data.yaml` of `to-yolo` and `to-coco` lists the split trees present under its destination after the write, whichever invocation wrote them. `to-results`, `audit` and `inspect` do not go through the io writer.
+The helper `data.yaml` of `to-yolo` and `to-coco` lists the split trees present under its destination after the write, whichever invocation wrote them. Its `task` in `to-yolo` names the task of the plain `labels/` tree, and when that task is pose it carries `kpt_shape: [N, 3]`. `to-results`, `audit` and `inspect` do not go through the io writer.
 
 ## Constraints
 
+- `to-yolo` and `to-coco` MUST raise, before writing anything, when the helper `data.yaml` would replace one that describes a source of the run, with or without `--overwrite`.
+- A pose export whose instances differ in keypoint count MUST raise before writing anything.
 - `to-yolo` MUST emit helper `data.yaml` and keep the task spelling `seg` there, although canonical ids use `inst-seg`.
 - Every output command that writes files MUST materialize a directory.
 - `to-yolo`, `to-labelme` and `to-coco` MUST expose `--overwrite` and MUST NOT write into a dirty claimed path without it.
