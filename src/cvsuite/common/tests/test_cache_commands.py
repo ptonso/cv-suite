@@ -7,6 +7,7 @@ import pytest
 
 from cvsuite.common import cli as common_cli
 from cvsuite.common.cache import core
+from cvsuite.common.fm.core import paths
 
 
 def _write_bytes(path: Path, size: int) -> None:
@@ -21,6 +22,14 @@ def _use_home(monkeypatch, home: Path, hf_hub: Path | None = None) -> None:
     if hf_hub is not None:
         env["HF_HUB_CACHE"] = str(hf_hub)
     monkeypatch.setattr("cvsuite.common.fm.core.paths._ENV_AT_IMPORT", env)
+
+
+def _seed_models(home: Path, shared_snapshot: Path) -> None:
+    owned = home / "models" / "laion" / "CLIP"
+    _write_bytes(owned / "model.safetensors", 12)
+    paths.write_model_marker(owned, revision="def", requested=None, full=True)
+    (home / "models" / "facebook").mkdir(parents=True)
+    (home / "models" / "facebook" / "sam3").symlink_to(shared_snapshot, target_is_directory=True)
 
 
 def _seed_cache(home: Path) -> None:
@@ -50,26 +59,27 @@ def test_cache_list_json_reports_sizes(monkeypatch, tmp_path: Path, capsys) -> N
     assert payload["hub_dir"] == str(home / "hub")
 
 
-def test_cache_list_distinguishes_owned_and_shared_hub_repos(monkeypatch, tmp_path: Path, capsys) -> None:
+def test_cache_list_distinguishes_owned_shared_and_partial_models(monkeypatch, tmp_path: Path, capsys) -> None:
     home = tmp_path / "cvsuite"
-    hf_hub = tmp_path / "hf"
-    shared_target = hf_hub / "models--facebook--sam3"
-    _write_bytes(shared_target / "snapshots" / "abc" / "config.json", 40)
-    _write_bytes(home / "hub" / "models--laion--CLIP" / "snapshots" / "def" / "config.json", 12)
-    (home / "hub" / "models--facebook--sam3").symlink_to(shared_target, target_is_directory=True)
-    _use_home(monkeypatch, home, hf_hub)
+    snapshot = tmp_path / "hf" / "models--facebook--sam3" / "snapshots" / "abc"
+    _write_bytes(snapshot / "model.safetensors", 40)
+    _seed_models(home, snapshot)
+    _write_bytes(home / "models" / "laion" / "unfinished" / "model.safetensors", 7)
+    _use_home(monkeypatch, home, tmp_path / "hf")
 
     assert common_cli.main(["cache-list", "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)
 
-    repos = {item["repo"]: item for item in payload["hub"]["repos"]}
-    assert repos["models--facebook--sam3"]["shared"] is True
-    assert repos["models--facebook--sam3"]["size"] == 0
-    assert repos["models--laion--CLIP"]["shared"] is False
-    assert repos["models--laion--CLIP"]["size"] == 12
+    repos = {item["repo"]: item for item in payload["models"]["repos"]}
+    owned_size = repos["laion/CLIP"]["size"]
+    assert repos["facebook/sam3"]["state"] == "shared"
+    assert repos["facebook/sam3"]["size"] == 0
+    assert repos["laion/CLIP"]["state"] == "owned"
+    assert repos["laion/unfinished"]["state"] == "partial"
     # Only bytes cvsuite actually owns are counted as reclaimable.
-    assert payload["hub"]["owned_size"] == 12
-    assert payload["hub"]["shared_count"] == 1
+    assert payload["models"]["owned_size"] == owned_size + 7
+    assert payload["models"]["shared_count"] == 1
+    assert payload["models_dir"] == str(home / "models")
 
 
 def test_cache_purge_specific_weights_only(monkeypatch, tmp_path: Path) -> None:
@@ -123,32 +133,32 @@ def test_cache_purge_accepts_minicpm_alias(monkeypatch, tmp_path: Path) -> None:
     assert (providers / "minicpm_v" / "weights").exists()
 
 
-def test_cache_purge_hub_unlinks_share_without_touching_target(monkeypatch, tmp_path: Path) -> None:
+def test_cache_purge_models_unlinks_share_without_touching_target(monkeypatch, tmp_path: Path) -> None:
     home = tmp_path / "cvsuite"
-    hf_hub = tmp_path / "hf"
-    shared_target = hf_hub / "models--facebook--sam3"
-    _write_bytes(shared_target / "snapshots" / "abc" / "model.safetensors", 40)
-    (home / "hub").mkdir(parents=True)
-    (home / "hub" / "models--facebook--sam3").symlink_to(shared_target, target_is_directory=True)
-    _write_bytes(home / "hub" / "models--laion--CLIP" / "snapshots" / "def" / "config.json", 12)
-    _use_home(monkeypatch, home, hf_hub)
+    snapshot = tmp_path / "hf" / "models--facebook--sam3" / "snapshots" / "abc"
+    _write_bytes(snapshot / "model.safetensors", 40)
+    _seed_models(home, snapshot)
+    _write_bytes(home / "hub" / "blobs" / "aa" / "weights", 9)
+    _seed_cache(home)
+    _use_home(monkeypatch, home, tmp_path / "hf")
 
-    exit_code = common_cli.main(["cache-purge", "--all", "--part", "hub", "--yes"])
+    exit_code = common_cli.main(["cache-purge", "--all", "--part", "models", "--yes"])
 
     assert exit_code == 0
-    assert not (home / "hub" / "models--facebook--sam3").exists()
-    assert not (home / "hub" / "models--laion--CLIP").exists()
+    assert not (home / "models").exists()
+    assert not (home / "hub").exists()
+    assert (home / "providers" / "clip").exists()
     # The user's own Hugging Face cache is untouched.
-    assert (shared_target / "snapshots" / "abc" / "model.safetensors").read_bytes() == b"x" * 40
+    assert (snapshot / "model.safetensors").read_bytes() == b"x" * 40
 
 
-def test_cache_purge_hub_rejects_provider_names(monkeypatch, tmp_path: Path) -> None:
+def test_cache_purge_models_rejects_provider_names(monkeypatch, tmp_path: Path) -> None:
     home = tmp_path / "cvsuite"
     _seed_cache(home)
     _use_home(monkeypatch, home)
 
     with pytest.raises(SystemExit, match="pass --all"):
-        common_cli.main(["cache-purge", "clip", "--part", "hub", "--yes"])
+        common_cli.main(["cache-purge", "clip", "--part", "models", "--yes"])
 
 
 def test_apply_purge_refuses_paths_outside_the_cache(monkeypatch, tmp_path: Path) -> None:

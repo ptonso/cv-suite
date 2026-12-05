@@ -16,6 +16,7 @@ Image = pytest.importorskip("PIL.Image")
 from cvsuite.common.core.enums import Task
 from cvsuite.common.core import FMRequest, ImageRecord, Record
 from cvsuite.common.core import VisionDataset
+from cvsuite.common.tests.seed import seed_model_dir
 from cvsuite.common.fm.providers.ground import sam3 as sam3_module
 from cvsuite.common.fm.providers.ground.sam3 import (
     Sam3Job,
@@ -170,6 +171,7 @@ def test_sam3_load_runtime_rejects_auto_without_cuda(monkeypatch) -> None:
 
 
 def test_sam3_load_runtime_uses_loaded_model_dtype_for_autocast(monkeypatch) -> None:
+    monkeypatch.setattr(sam3_module, "_patch_sam3_fused_addmm_dtype_compat", lambda: None)
     dataset = VisionDataset(records=[], fm_request=FMRequest(provider="sam3", task="ground", device="cuda", precision="bf16"))
     ctx = SimpleNamespace(request=dataset.fm_request, weights_dir=None, options=Sam3Options())
     model = torch.nn.Linear(4, 4, bias=False).to(dtype=torch.float32)
@@ -191,6 +193,7 @@ def test_sam3_load_runtime_uses_loaded_model_dtype_for_autocast(monkeypatch) -> 
 
 
 def test_sam3_load_runtime_forwards_confidence_threshold_to_processor(monkeypatch) -> None:
+    monkeypatch.setattr(sam3_module, "_patch_sam3_fused_addmm_dtype_compat", lambda: None)
     dataset = VisionDataset(records=[], fm_request=FMRequest(provider="sam3", task="ground", device="cuda"))
     ctx = SimpleNamespace(request=dataset.fm_request, weights_dir=None, options=Sam3Options(confidence_threshold=0.125))
     model = object()
@@ -217,17 +220,16 @@ def test_sam3_load_runtime_forwards_confidence_threshold_to_processor(monkeypatc
     assert captured["kwargs"]["confidence_threshold"] == pytest.approx(0.125)
 
 
-def test_sam3_load_runtime_prefers_durable_weights_cache_for_hf_assets(monkeypatch, tmp_path: Path) -> None:
+def test_sam3_load_runtime_keeps_sam3_cache_in_durable_weights(monkeypatch, tmp_path: Path) -> None:
     dataset = VisionDataset(records=[], fm_request=FMRequest(provider="sam3", task="ground", device="cuda"))
     ctx = SimpleNamespace(
         request=dataset.fm_request,
         weights_dir=tmp_path / "weights",
-        hub_dir=tmp_path / "hub",
+        models_dir=tmp_path / "models",
         stage_dir=tmp_path / "stage",
         options=Sam3Options(),
     )
     model = object()
-    captured = {}
 
     monkeypatch.setattr("cvsuite.common.fm.providers.ground.sam3.build_sam3_image_model", lambda **kwargs: model)
     monkeypatch.setattr("cvsuite.common.fm.providers.ground.sam3.Sam3Processor", lambda *args, **kwargs: object())
@@ -238,12 +240,11 @@ def test_sam3_load_runtime_prefers_durable_weights_cache_for_hf_assets(monkeypat
     monkeypatch.setattr(sam3_module, "_patch_sam3_fused_addmm_dtype_compat", lambda: None)
     monkeypatch.setattr(sam3_module.utils, "select_device", lambda pref: torch.device("cuda"))
     monkeypatch.setattr(sam3_module.utils, "maybe_autocast_for_module", lambda device, precision, module: nullcontext())
-    monkeypatch.setattr(sam3_module.utils, "ensure_hf_caches", lambda path: captured.setdefault("cache_root", path))
+    monkeypatch.setattr(sam3_module.utils, "ensure_hf_token", lambda: None)
     monkeypatch.delenv("SAM3_CACHE", raising=False)
 
     Sam3Model().load_runtime(dataset, ctx)
 
-    assert captured["cache_root"] == ctx.weights_dir
     assert os.environ["SAM3_CACHE"] == str(ctx.weights_dir)
 
 
@@ -308,7 +309,7 @@ def test_sam3_build_model_cpu_disables_upstream_cuda_precompute(monkeypatch) -> 
         _FakeTransformerDecoder(resolution=1008, stride=14)
         return object()
 
-    monkeypatch.setattr("cvsuite.common.fm.providers.ground.sam3.build_sam3_image_model", _fake_build_model)
+    monkeypatch.setattr(sam3_module, "build_sam3_image_model", _fake_build_model)
 
     Sam3Model()._build_sam3_model(device_arg="cpu")
 
@@ -319,11 +320,12 @@ def test_sam3_build_model_cpu_disables_upstream_cuda_precompute(monkeypatch) -> 
 
 
 def test_sam3_load_runtime_auto_dispatches_model(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(sam3_module, "_patch_sam3_cpu_build_precompute", nullcontext)
     dataset = VisionDataset(records=[], fm_request=FMRequest(provider="sam3", task="ground", device="auto"))
     ctx = SimpleNamespace(
         request=dataset.fm_request,
         weights_dir=tmp_path / "weights",
-        hub_dir=tmp_path / "hub",
+        models_dir=tmp_path / "models",
         stage_dir=tmp_path / "stage",
         model_cache=tmp_path / "cache",
         options=Sam3Options(),
@@ -394,11 +396,12 @@ def test_sam3_load_runtime_auto_dispatches_model(monkeypatch, tmp_path: Path) ->
 
 
 def test_sam3_load_runtime_auto_falls_back_to_cpu_for_mixed_cpu_gpu_map(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(sam3_module, "_patch_sam3_cpu_build_precompute", nullcontext)
     dataset = VisionDataset(records=[], fm_request=FMRequest(provider="sam3", task="ground", device="auto"))
     ctx = SimpleNamespace(
         request=dataset.fm_request,
         weights_dir=tmp_path / "weights",
-        hub_dir=tmp_path / "hub",
+        models_dir=tmp_path / "models",
         stage_dir=tmp_path / "stage",
         model_cache=tmp_path / "cache",
         options=Sam3Options(),
@@ -610,12 +613,15 @@ class _FakeRexOmniWrapper:
         return self
 
 
-def test_rex_omni_load_runtime_forwards_requested_precision_dtype(monkeypatch) -> None:
+def test_rex_omni_load_runtime_forwards_requested_precision_dtype(monkeypatch, tmp_path: Path) -> None:
     dataset = VisionDataset(
         records=[],
         fm_request=FMRequest(provider="rex_omni", task="ground", device="cuda", precision="bf16"),
     )
-    ctx = SimpleNamespace(request=dataset.fm_request, config_path=None, weights_dir=None, options=RexOmniOptions())
+    model_path = seed_model_dir(tmp_path / "models", "IDEA-Research/Rex-Omni")
+    ctx = SimpleNamespace(
+        request=dataset.fm_request, config_path=None, weights_dir=None, models_dir=tmp_path / "models", options=RexOmniOptions()
+    )
 
     captured: dict[str, object] = {}
     monkeypatch.setitem(sys.modules, "rex_omni", types.SimpleNamespace(RexOmniWrapper=_FakeRexOmniWrapper(captured)))
@@ -625,7 +631,7 @@ def test_rex_omni_load_runtime_forwards_requested_precision_dtype(monkeypatch) -
 
     runtime = RexOmniModel().load_runtime(dataset, ctx)
 
-    assert captured["model_path"] == "IDEA-Research/Rex-Omni"
+    assert captured["model_path"] == str(model_path)
     assert captured["torch_dtype"] is torch.bfloat16
     assert captured["device_map"] == "cuda"
     assert captured["attn_implementation"] == "sdpa"
@@ -633,12 +639,15 @@ def test_rex_omni_load_runtime_forwards_requested_precision_dtype(monkeypatch) -
     assert isinstance(runtime.model.model.generate, rex_omni_module._ScoreCapture)
 
 
-def test_rex_omni_load_runtime_falls_back_to_fp32_off_gpu(monkeypatch) -> None:
+def test_rex_omni_load_runtime_falls_back_to_fp32_off_gpu(monkeypatch, tmp_path: Path) -> None:
     dataset = VisionDataset(
         records=[],
         fm_request=FMRequest(provider="rex_omni", task="ground", device="cpu", precision="bf16"),
     )
-    ctx = SimpleNamespace(request=dataset.fm_request, config_path=None, weights_dir=None, options=RexOmniOptions())
+    model_path = seed_model_dir(tmp_path / "models", "IDEA-Research/Rex-Omni")
+    ctx = SimpleNamespace(
+        request=dataset.fm_request, config_path=None, weights_dir=None, models_dir=tmp_path / "models", options=RexOmniOptions()
+    )
 
     captured: dict[str, object] = {}
     monkeypatch.setitem(sys.modules, "rex_omni", types.SimpleNamespace(RexOmniWrapper=_FakeRexOmniWrapper(captured)))
@@ -927,7 +936,7 @@ def _locate_anything_ctx(tmp_path: Path, request: FMRequest) -> SimpleNamespace:
         config_path=None,
         options=LocateAnythingOptions(),
         weights_dir=tmp_path / "weights",
-        hub_dir=tmp_path / "hub",
+        models_dir=tmp_path / "models",
         model_cache=tmp_path / "cache" / "locate_anything",
         stage_dir=tmp_path / "stage",
     )
@@ -948,11 +957,9 @@ def _fake_locate_anything_source(tmp_path: Path):
     snapshot.mkdir()
     return locate_anything_module.utils.HFModelSource(
         load_arg=LOCATE_ANYTHING_DEFAULT_MODEL_ID,
-        cache_dir=str(tmp_path / "weights"),
         revision=None,
         local_files_only=True,
         snapshot_path=snapshot,
-        repo_cache_dir=tmp_path / "weights" / "models--nvidia--LocateAnything-3B",
     )
 
 
@@ -1014,11 +1021,9 @@ def test_locate_anything_remote_code_patches_are_idempotent(tmp_path: Path) -> N
     _write_locate_anything_remote_patch_fixture(stage_remote)
     source = locate_anything_module.utils.HFModelSource(
         load_arg=LOCATE_ANYTHING_DEFAULT_MODEL_ID,
-        cache_dir=None,
         revision=None,
         local_files_only=True,
         snapshot_path=snapshot,
-        repo_cache_dir=None,
     )
 
     locate_anything_module._patch_locate_anything_remote_code(source, tmp_path / "stage")
@@ -1200,7 +1205,7 @@ def test_yolo_e_load_runtime_runs_ultralytics_from_weights_dir(monkeypatch, tmp_
         config_path=None,
         options=YoloEOptions(),
         weights_dir=tmp_path / "weights",
-        hub_dir=tmp_path / "hub",
+        models_dir=tmp_path / "models",
         caller_cwd=tmp_path,
     )
     calls = []

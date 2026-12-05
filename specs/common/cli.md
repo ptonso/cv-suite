@@ -22,7 +22,7 @@ Commands:
 
 - `cache-path`: `--json`.
 - `cache-list`: provider filter, `--json`, `--sort`, `--bytes`.
-- `cache-purge`: explicit provider targets or `--all`; `--part all|venv|weights|pkgs|hub`; `--dry-run`; `--yes`.
+- `cache-purge`: explicit provider targets or `--all`; `--part all|venv|weights|pkgs|models`; `--dry-run`; `--yes`.
 
 Output is human-readable text, JSON for cache listings when requested, and deletions or a dry-run summary for purge.
 
@@ -31,6 +31,6 @@ Output is human-readable text, JSON for cache listings when requested, and delet
 - Discovery MUST skip `venv` and `__pycache__`.
 - `result_to_exit_code()` MUST return `0` for `None` or a `VisionDataset` result.
 - A missing or unknown requested cache provider MUST raise an explicit error.
-- `--part hub` MUST reject provider names.
+- `--part models` MUST reject provider names.
 
 Command semantics such as confirmation and purge scope are in [fm_cache](fm_cache.md#constraints).

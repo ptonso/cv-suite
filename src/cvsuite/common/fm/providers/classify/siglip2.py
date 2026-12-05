@@ -106,15 +106,13 @@ def _move_inputs(inputs: dict, device: torch.device) -> dict:
 
 def _load_model_bundle(
     cfg: Siglip2Config,
-    hub_dir: Path | None,
-    stage_dir: Path | None,
+    models_dir: Path,
     caller_cwd: Path,
     device: torch.device,
 ) -> Tuple[torch.nn.Module, AutoProcessor]:
     source = utils.materialize_hf_model_source(
         cfg.model_id,
-        hub_dir=hub_dir,
-        stage_dir=stage_dir,
+        models_dir=models_dir,
         caller_cwd=caller_cwd,
     )
 
@@ -156,8 +154,7 @@ class Siglip2Model(BaseClassificationModel[Siglip2Options, Siglip2Runtime]):
         precision = self.resolve_runtime_precision(dataset, ctx, device)
         model, processor = _load_model_bundle(
             cfg,
-            ctx.hub_dir,
-            ctx.stage_dir,
+            ctx.models_dir,
             ctx.caller_cwd,
             device,
         )

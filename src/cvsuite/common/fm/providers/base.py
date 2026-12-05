@@ -23,7 +23,7 @@ from cvsuite.common.core import VisionDataset
 from cvsuite.common.core.utils import _decode_dataclass, _encode
 
 from cvsuite.common.fm.core import utils as fm_utils
-from cvsuite.common.fm.core.paths import hub_dir as resolve_hub_dir
+from cvsuite.common.fm.core.paths import models_dir as resolve_models_dir
 from cvsuite.common.fm.core.paths import providers_dir as resolve_providers_dir
 from cvsuite.common.fm.core.paths import cvsuite_home
 
@@ -75,7 +75,7 @@ class RuntimeContext(Generic[TOptions]):
     output_path: Path
     caller_cwd: Path
     cache_dir: Path
-    hub_dir: Path
+    models_dir: Path
     model_cache: Path
     runs_root: Path
     weights_dir: Optional[Path]
@@ -132,7 +132,7 @@ class BaseFMModel(Generic[TOptions, TJob, TRuntime]):
         prompt = self.resolve_prompt(request.prompt, caller_cwd)
         options = self.parse_options(request.model_args)
         cache_dir = _env_path("FM_CACHE_DIR", cvsuite_home())
-        hub_dir = _env_path("FM_HUB_DIR", resolve_hub_dir())
+        models_dir = _env_path("FM_MODELS_DIR", resolve_models_dir())
         model_cache = _env_path("FM_MODEL_CACHE", resolve_providers_dir() / self.model_name)
         runs_root = Path(os.environ.get("FM_RUNS_ROOT", Path(tempfile.gettempdir()) / "cvsuite-fm-runs"))
         weights_env = os.environ.get("FM_WEIGHTS_DIR")
@@ -150,7 +150,7 @@ class BaseFMModel(Generic[TOptions, TJob, TRuntime]):
             output_path=process_args.output,
             caller_cwd=caller_cwd,
             cache_dir=cache_dir,
-            hub_dir=hub_dir,
+            models_dir=models_dir,
             model_cache=model_cache,
             runs_root=runs_root,
             weights_dir=weights_dir,

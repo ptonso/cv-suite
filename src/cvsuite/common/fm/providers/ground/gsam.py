@@ -73,16 +73,14 @@ def _load_config(path: Optional[Path]) -> GSAMConfig:
 def _download_sam2_checkpoint(
     model_id: str,
     filename: str,
-    hub_dir: Optional[Path],
-    stage_dir: Optional[Path],
+    models_dir: Path,
     caller_cwd: Path,
 ) -> Optional[Path]:
     try:
         return utils.materialize_hf_file(
             model_id,
             filename,
-            hub_dir=hub_dir,
-            stage_dir=stage_dir,
+            models_dir=models_dir,
             caller_cwd=caller_cwd,
         )
     except Exception as exc:  # pragma: no cover - best-effort download
@@ -92,7 +90,7 @@ def _download_sam2_checkpoint(
 
 def _setup_models(
     cfg: GSAMConfig,
-    hub_dir: Optional[Path],
+    models_dir: Path,
     weights_dir: Optional[Path],
     stage_dir: Optional[Path],
     caller_cwd: Path,
@@ -102,8 +100,7 @@ def _setup_models(
 ) -> Tuple[AutoProcessor, AutoModelForZeroShotObjectDetection, Optional[SAM2ImagePredictor], Optional[Path], Optional[Path]]:
     source = utils.materialize_hf_model_source(
         cfg.grounding_model,
-        hub_dir=hub_dir,
-        stage_dir=stage_dir,
+        models_dir=models_dir,
         caller_cwd=caller_cwd,
     )
     processor = AutoProcessor.from_pretrained(source.load_arg, **utils.build_hf_source_kwargs(source))
@@ -190,8 +187,7 @@ def _setup_models(
             downloaded = _download_sam2_checkpoint(
                 "facebook/sam2.1-hiera-small",
                 ckpt_path.name,
-                hub_dir,
-                stage_dir,
+                models_dir,
                 caller_cwd,
             )
             if downloaded and downloaded.exists():
@@ -245,7 +241,7 @@ class GSAMModel(BaseGroundModel[GSAMOptions, GSAMRuntime]):
         autocast_ctx = utils.maybe_autocast(device, precision)
         processor, gdino, sam_predictor, resolved_cfg_path, resolved_ckpt_path = _setup_models(
             cfg,
-            ctx.hub_dir,
+            ctx.models_dir,
             ctx.weights_dir,
             getattr(ctx, "stage_dir", None),
             getattr(ctx, "caller_cwd", Path.cwd()),

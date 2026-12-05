@@ -36,10 +36,15 @@ def test_cvsuite_home_precedence(monkeypatch, tmp_path: Path) -> None:
 def test_derived_roots_follow_home(monkeypatch, tmp_path: Path) -> None:
     _snapshot(monkeypatch, CVSUITE_HOME=str(tmp_path / "home"))
     assert paths.hub_dir() == tmp_path / "home" / "hub"
+    assert paths.models_dir() == tmp_path / "home" / "models"
     assert paths.providers_dir() == tmp_path / "home" / "providers"
 
     _snapshot(monkeypatch, CVSUITE_HOME=str(tmp_path / "home"), CVSUITE_HUB_DIR=str(tmp_path / "bigdisk"))
     assert paths.hub_dir() == tmp_path / "bigdisk"
+
+    _snapshot(monkeypatch, CVSUITE_HOME=str(tmp_path / "home"), CVSUITE_MODELS_DIR=str(tmp_path / "bigdisk"))
+    assert paths.models_dir() == tmp_path / "bigdisk"
+    assert paths.model_dir(paths.models_dir(), "facebook/sam3") == tmp_path / "bigdisk" / "facebook" / "sam3"
 
 
 def test_user_hf_hub_precedence(monkeypatch, tmp_path: Path) -> None:
@@ -54,7 +59,7 @@ def test_user_hf_hub_precedence(monkeypatch, tmp_path: Path) -> None:
 
 
 def test_user_hf_hub_is_none_when_it_is_our_own_hub(monkeypatch, tmp_path: Path) -> None:
-    """Guards against symlinking the hub to itself when HF_HUB_CACHE already points here."""
+    """cvsuite's own hub is not a cache of the user's to share from."""
 
     home = tmp_path / "home"
     (home / "hub").mkdir(parents=True)
@@ -62,8 +67,16 @@ def test_user_hf_hub_is_none_when_it_is_our_own_hub(monkeypatch, tmp_path: Path)
     assert paths.user_hf_hub_dir() is None
 
 
+def test_runner_hands_over_the_user_hub(monkeypatch, tmp_path: Path) -> None:
+    """Inside a provider HF_HUB_CACHE is cvsuite's hub; the user's arrives in FM_USER_HF_HUB."""
+
+    home = tmp_path / "home"
+    _snapshot(monkeypatch, CVSUITE_HOME=str(home), HF_HUB_CACHE=str(home / "hub"), FM_USER_HF_HUB=str(tmp_path / "hf"))
+    assert paths.user_hf_hub_dir() == tmp_path / "hf"
+
+
 def test_env_snapshot_survives_later_environment_mutation(monkeypatch, tmp_path: Path) -> None:
-    """ensure_hf_caches rewrites HF_HUB_CACHE at runtime; resolution must not follow it."""
+    """Libraries and providers may rewrite these at runtime; resolution must not follow."""
 
     _snapshot(monkeypatch, CVSUITE_HOME=str(tmp_path / "home"), HF_HUB_CACHE=str(tmp_path / "real-hf"))
     monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "stage" / "hub"))
@@ -73,15 +86,15 @@ def test_env_snapshot_survives_later_environment_mutation(monkeypatch, tmp_path:
     assert paths.cvsuite_home() == tmp_path / "home"
 
 
-def test_shared_repo_target_accepts_complete_snapshot(monkeypatch, tmp_path: Path) -> None:
+def test_shared_snapshot_accepts_a_complete_snapshot(monkeypatch, tmp_path: Path) -> None:
     hf_hub = tmp_path / "hf"
-    _seed_repo(hf_hub, "facebook/sam3")
+    repo_dir = _seed_repo(hf_hub, "facebook/sam3", files=("config.json", "model.safetensors"))
     _snapshot(monkeypatch, CVSUITE_HOME=str(tmp_path / "home"), HF_HUB_CACHE=str(hf_hub))
 
-    assert paths.shared_repo_target("facebook/sam3") == hf_hub / "models--facebook--sam3"
+    assert paths.shared_snapshot("facebook/sam3") == repo_dir / "snapshots" / "abc123"
 
 
-def test_shared_repo_target_rejects_dangling_ref(monkeypatch, tmp_path: Path) -> None:
+def test_shared_snapshot_rejects_dangling_ref(monkeypatch, tmp_path: Path) -> None:
     """A ref pointing at a snapshot that was never completed must not be shared."""
 
     hf_hub = tmp_path / "hf"
@@ -90,84 +103,30 @@ def test_shared_repo_target_rejects_dangling_ref(monkeypatch, tmp_path: Path) ->
     (repo_dir / "refs" / "main").write_text("abc123", encoding="utf-8")
     _snapshot(monkeypatch, CVSUITE_HOME=str(tmp_path / "home"), HF_HUB_CACHE=str(hf_hub))
 
-    assert paths.shared_repo_target("facebook/sam3") is None
+    assert paths.shared_snapshot("facebook/sam3") is None
 
 
-def test_shared_repo_target_rejects_wrong_revision(monkeypatch, tmp_path: Path) -> None:
+def test_shared_snapshot_rejects_wrong_revision(monkeypatch, tmp_path: Path) -> None:
     hf_hub = tmp_path / "hf"
-    _seed_repo(hf_hub, "facebook/sam3", revision="abc123")
+    _seed_repo(hf_hub, "facebook/sam3", files=("model.safetensors",))
     _snapshot(monkeypatch, CVSUITE_HOME=str(tmp_path / "home"), HF_HUB_CACHE=str(hf_hub))
 
-    assert paths.shared_repo_target("facebook/sam3", "deadbeef") is None
+    assert paths.shared_snapshot("facebook/sam3", "deadbeef") is None
 
 
-def test_shared_repo_target_rejects_snapshot_missing_required_file(monkeypatch, tmp_path: Path) -> None:
-    """A user may have fetched only part of a repo; a partial share is worse than none."""
-
+def test_shared_snapshot_required_patterns_replace_the_weight_check(monkeypatch, tmp_path: Path) -> None:
     hf_hub = tmp_path / "hf"
-    _seed_repo(hf_hub, "facebook/sam2.1-hiera-small", files=("config.json",))
+    _seed_repo(hf_hub, "facebook/sam2.1-hiera-small")
     _snapshot(monkeypatch, CVSUITE_HOME=str(tmp_path / "home"), HF_HUB_CACHE=str(hf_hub))
 
-    assert paths.shared_repo_target("facebook/sam2.1-hiera-small") is not None
-    assert paths.shared_repo_target("facebook/sam2.1-hiera-small", require_patterns=["config.json"]) is not None
-    assert paths.shared_repo_target("facebook/sam2.1-hiera-small", require_patterns=["model.safetensors"]) is None
+    assert paths.shared_snapshot("facebook/sam2.1-hiera-small") is None
+    assert paths.shared_snapshot("facebook/sam2.1-hiera-small", require_patterns=["config.json"]) is not None
+    assert paths.shared_snapshot("facebook/sam2.1-hiera-small", require_patterns=["model.safetensors"]) is None
 
 
-def test_shared_repo_target_none_when_hf_cache_absent(monkeypatch, tmp_path: Path) -> None:
+def test_shared_snapshot_none_when_hf_cache_absent(monkeypatch, tmp_path: Path) -> None:
     _snapshot(monkeypatch, CVSUITE_HOME=str(tmp_path / "home"), HF_HUB_CACHE=str(tmp_path / "nope"))
-    assert paths.shared_repo_target("facebook/sam3") is None
-
-
-def test_link_shared_repo_is_idempotent_and_retargets(tmp_path: Path) -> None:
-    hub = tmp_path / "hub"
-    first = tmp_path / "hf" / "models--facebook--sam3"
-    second = tmp_path / "other" / "models--facebook--sam3"
-    first.mkdir(parents=True)
-    second.mkdir(parents=True)
-
-    link = paths.link_shared_repo(hub, "facebook/sam3", first)
-    assert link.is_symlink() and link.resolve() == first.resolve()
-
-    assert paths.link_shared_repo(hub, "facebook/sam3", first) == link
-    relinked = paths.link_shared_repo(hub, "facebook/sam3", second)
-    assert relinked.resolve() == second.resolve()
-
-
-def test_drop_stale_share_unlinks_broken_link_but_keeps_real_dirs(tmp_path: Path) -> None:
-    hub = tmp_path / "hub"
-    hub.mkdir()
-    target = tmp_path / "hf" / "models--facebook--sam3"
-    _seed_repo(tmp_path / "hf", "facebook/sam3")
-
-    link = paths.link_shared_repo(hub, "facebook/sam3", target)
-    assert paths.drop_stale_share(link) is False
-
-    import shutil
-
-    shutil.rmtree(target)
-    assert paths.drop_stale_share(link) is True
-    assert not link.is_symlink()
-
-    owned = hub / "models--laion--CLIP"
-    owned.mkdir()
-    assert paths.drop_stale_share(owned) is False
-    assert owned.is_dir()
-
-
-def test_drop_stale_share_never_deletes_the_link_target(tmp_path: Path) -> None:
-    hub = tmp_path / "hub"
-    hub.mkdir()
-    hf = tmp_path / "hf"
-    # Present but unusable: no refs/main and no snapshots.
-    target = hf / "models--facebook--sam3"
-    target.mkdir(parents=True)
-    (target / "blobs").mkdir()
-    (target / "blobs" / "deadbeef").write_text("weights", encoding="utf-8")
-
-    link = paths.link_shared_repo(hub, "facebook/sam3", target)
-    assert paths.drop_stale_share(link) is True
-    assert not link.is_symlink()
-    assert (target / "blobs" / "deadbeef").read_text(encoding="utf-8") == "weights"
+    assert paths.shared_snapshot("facebook/sam3") is None
 
 
 @pytest.mark.parametrize("model_id", ["facebook/sam3", "laion/CLIP-ViT-H-14"])

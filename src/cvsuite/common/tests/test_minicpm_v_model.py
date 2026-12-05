@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -23,26 +24,11 @@ except ModuleNotFoundError as exc:
 
 from cvsuite.common.core import FMRequest, ImageRecord, Record, VQA
 from cvsuite.common.core import VisionDataset
+from cvsuite.common.tests.seed import seed_model_dir
 
 
 def test_minicpm_load_runtime_uses_dtype_and_pinned_revision(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    snapshot_dir = (
-        tmp_path
-        / "weights"
-        / "models--openbmb--MiniCPM-V-4"
-        / "snapshots"
-        / DEFAULT_HF_REVISION
-    )
-    snapshot_dir.mkdir(parents=True, exist_ok=True)
-    for name in (
-        "config.json",
-        "configuration_minicpm.py",
-        "modeling_minicpmv.py",
-        "modeling_navit_siglip.py",
-        "resampler.py",
-        "model.safetensors.index.json",
-    ):
-        (snapshot_dir / name).write_text("", encoding="utf-8")
+    seed_model_dir(tmp_path / "models", "openbmb/MiniCPM-V-4", revision=DEFAULT_HF_REVISION)
 
     dataset = VisionDataset(records=[], fm_request=FMRequest(provider="minicpm_v", task="vlm", device="cuda", precision="fp16"))
     ctx = SimpleNamespace(
@@ -50,7 +36,7 @@ def test_minicpm_load_runtime_uses_dtype_and_pinned_revision(monkeypatch: pytest
         config_path=None,
         options=MiniCPMVOptions(),
         weights_dir=tmp_path / "weights",
-        hub_dir=tmp_path / "hub",
+        models_dir=tmp_path / "models",
     )
     captured: dict[str, dict[str, object]] = {}
     processor = object()
@@ -91,13 +77,11 @@ def test_minicpm_load_runtime_uses_dtype_and_pinned_revision(monkeypatch: pytest
 
     assert captured["model"]["dtype"] == torch.float16
     assert "torch_dtype" not in captured["model"]
-    assert captured["model"]["revision"] == DEFAULT_HF_REVISION
+    assert "revision" not in captured["model"]
     assert captured["model"]["trust_remote_code"] is True
     assert captured["model"]["local_files_only"] is True
-    assert captured["processor"]["revision"] == DEFAULT_HF_REVISION
     assert captured["processor"]["local_files_only"] is True
     assert captured["processor"]["use_fast"] is False
-    assert captured["tokenizer"]["revision"] == DEFAULT_HF_REVISION
     assert captured["tokenizer"]["local_files_only"] is True
     assert runtime.revision == DEFAULT_HF_REVISION
 
@@ -139,13 +123,14 @@ def test_minicpm_suppresses_legacy_image_processor_register(monkeypatch: pytest.
 def test_minicpm_load_runtime_does_not_force_default_revision_for_other_checkpoints(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    seed_model_dir(tmp_path / "models", "openbmb/MiniCPM-V-2_6", revision="head-revision")
     dataset = VisionDataset(records=[], fm_request=FMRequest(provider="minicpm_v", task="vlm", device="cpu"))
     ctx = SimpleNamespace(
         request=dataset.fm_request,
         config_path=None,
         options=MiniCPMVOptions(model_id="openbmb/MiniCPM-V-2_6"),
         weights_dir=tmp_path / "weights",
-        hub_dir=tmp_path / "hub",
+        models_dir=tmp_path / "models",
     )
     captured: dict[str, dict[str, object]] = {}
 
@@ -171,30 +156,18 @@ def test_minicpm_load_runtime_does_not_force_default_revision_for_other_checkpoi
 
     monkeypatch.setattr(minicpm_module.AutoModel, "from_pretrained", _fake_model_from_pretrained)
 
-    MiniCPMVModel().load_runtime(dataset, ctx)
+    runtime = MiniCPMVModel().load_runtime(dataset, ctx)
 
+    assert runtime.revision == "head-revision"
     assert "revision" not in captured["model"]
-    assert "local_files_only" not in captured["model"]
 
 
-def test_minicpm_load_runtime_rejects_auto_nf4(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    dataset = VisionDataset(
-        records=[],
-        fm_request=FMRequest(provider="minicpm_v", task="vlm", device="auto", precision="nf4", max_gpu_memory="14GiB"),
-    )
-    ctx = SimpleNamespace(
-        request=dataset.fm_request,
-        config_path=None,
-        options=MiniCPMVOptions(),
-        weights_dir=tmp_path / "weights",
-        hub_dir=tmp_path / "hub",
-        model_cache=tmp_path / "cache" / "minicpm_v",
-    )
-
-    monkeypatch.setattr(minicpm_module.utils, "select_device", lambda pref: torch.device("cuda"))
+def test_minicpm_rejects_auto_nf4() -> None:
+    provider = "minicpm_v"
+    request = FMRequest(provider=provider, task="vlm", device="auto", precision="nf4", max_gpu_memory="14GiB")
 
     with pytest.raises(RuntimeError, match="`--device auto --precision nf4` is not supported yet"):
-        MiniCPMVModel().load_runtime(dataset, ctx)
+        MiniCPMVModel().validate_auto_device_request(request)
 
 
 def test_minicpm_patch_remote_init_calls_post_init(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -210,12 +183,12 @@ def test_minicpm_patch_remote_init_calls_post_init(monkeypatch: pytest.MonkeyPat
 
     fake_module = SimpleNamespace(MiniCPMV=_FakeMiniCPMV)
 
-    monkeypatch.setattr(minicpm_module, "init_hf_modules", lambda: None)
-    monkeypatch.setattr(minicpm_module, "HF_MODULES_CACHE", str(tmp_path))
-    monkeypatch.setattr(minicpm_module.importlib, "import_module", lambda name: fake_module)
+    loaded_cls = type("MiniCPMV", (), {"__module__": "fake_minicpm"})
+    (tmp_path / "modeling_minicpmv.py").touch()
+    monkeypatch.setitem(sys.modules, "fake_minicpm", fake_module)
+    monkeypatch.setattr(minicpm_module, "get_class_from_dynamic_module", lambda reference, path: loaded_cls)
 
-    tmp_path.mkdir(parents=True, exist_ok=True)
-    minicpm_module._patch_remote_minicpm_init(DEFAULT_HF_MODEL_ID, DEFAULT_HF_REVISION)
+    minicpm_module._patch_remote_minicpm_init(tmp_path)
 
     instance = _FakeMiniCPMV(object())
 

@@ -2,6 +2,24 @@
 
 Versions follow [semver](https://semver.org). While the major version is 0, a minor release may break the command line.
 
+## Unreleased
+
+### Breaking
+
+- Models are stored as plain folders in `$CVSUITE_HOME/models/<org>/<name>/`. Models downloaded by an earlier release into `hub/models--*` are downloaded again; delete the old folders to reclaim the space.
+- `cache-purge --part hub` is replaced by `--part models`, which removes the models and the hub. The `cache-list --json` and `cache-path --json` keys change to match.
+
+### Fixed
+
+- Downloads with `huggingface_hub` 2.x kept losing their large weight files, ending in "does not appear to have a file named model.safetensors".
+- A partial model in your Hugging Face cache is no longer shared, and OVIS and LocateAnything no longer patch code inside that cache.
+- InternVL and MiniCPM-V apply their remote code patches to the loaded classes.
+- SAM3 keeps library downloads in the shared hub.
+
+### Added
+
+- `CVSUITE_MODELS_DIR` moves the model folders.
+
 ## 0.1.0 - 2026-11-06
 
 ### Breaking

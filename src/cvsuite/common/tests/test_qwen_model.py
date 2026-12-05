@@ -19,6 +19,13 @@ except ModuleNotFoundError as exc:
 
 from cvsuite.common.core import FMRequest
 from cvsuite.common.core import VisionDataset
+from cvsuite.common.tests.seed import seed_model_dir
+
+
+
+@pytest.fixture(autouse=True)
+def _downloaded_default_model(tmp_path: Path) -> None:
+    seed_model_dir(tmp_path / "models", qwen_module.DEFAULT_MODEL_ID)
 
 
 def test_patch_quantized_parameter_constructor_compat_preserves_unknown_attrs() -> None:
@@ -50,7 +57,7 @@ def test_qwen_load_runtime_sets_tokenizer_padding_left(monkeypatch: pytest.Monke
         config_path=None,
         options=QwenOptions(),
         weights_dir=tmp_path / "weights",
-        hub_dir=tmp_path / "hub",
+        models_dir=tmp_path / "models",
     )
 
     class _Tokenizer:
@@ -90,7 +97,7 @@ def test_qwen_load_runtime_forwards_torch_dtype(monkeypatch: pytest.MonkeyPatch,
         config_path=None,
         options=QwenOptions(),
         weights_dir=tmp_path / "weights",
-        hub_dir=tmp_path / "hub",
+        models_dir=tmp_path / "models",
     )
     captured: dict[str, object] = {}
 
@@ -140,7 +147,7 @@ def test_qwen_load_runtime_rejects_non_vl_qwen_checkpoints(monkeypatch: pytest.M
         config_path=None,
         options=QwenOptions(),
         weights_dir=tmp_path / "weights",
-        hub_dir=tmp_path / "hub",
+        models_dir=tmp_path / "models",
     )
     calls = {"processor": 0, "model": 0}
 
@@ -174,7 +181,7 @@ def test_qwen_load_runtime_warns_and_falls_back_to_fp32_for_unknown_precision(
         config_path=None,
         options=QwenOptions(),
         weights_dir=tmp_path / "weights",
-        hub_dir=tmp_path / "hub",
+        models_dir=tmp_path / "models",
     )
     captured: dict[str, object] = {}
 
@@ -225,7 +232,7 @@ def test_qwen_load_runtime_nf4_auto_installs_bitsandbytes(
         config_path=None,
         options=QwenOptions(),
         weights_dir=tmp_path / "weights",
-        hub_dir=tmp_path / "hub",
+        models_dir=tmp_path / "models",
         model_cache=tmp_path / "cache" / "qwen",
     )
     captured: dict[str, object] = {}
@@ -306,7 +313,7 @@ def test_qwen_load_runtime_with_auto_infers_offload_kwargs(
         config_path=None,
         options=QwenOptions(),
         weights_dir=tmp_path / "weights",
-        hub_dir=tmp_path / "hub",
+        models_dir=tmp_path / "models",
         model_cache=tmp_path / "cache" / "qwen",
     )
     captured: dict[str, object] = {}
@@ -354,26 +361,12 @@ def test_qwen_load_runtime_with_auto_infers_offload_kwargs(
     assert runtime.precision.effective == "fp16"
 
 
-def test_qwen_load_runtime_rejects_auto_nf4(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    dataset = VisionDataset(
-        records=[],
-        fm_request=FMRequest(provider="qwen", task="vlm", device="auto", precision="nf4", max_gpu_memory="14GiB"),
-    )
-    ctx = SimpleNamespace(
-        request=dataset.fm_request,
-        config_path=None,
-        options=QwenOptions(),
-        weights_dir=tmp_path / "weights",
-        hub_dir=tmp_path / "hub",
-        model_cache=tmp_path / "cache" / "qwen",
-    )
+def test_qwen_rejects_auto_nf4() -> None:
+    provider = "qwen"
+    request = FMRequest(provider=provider, task="vlm", device="auto", precision="nf4", max_gpu_memory="14GiB")
 
-    monkeypatch.setattr(qwen_module.utils, "select_device", lambda pref: torch.device("cuda"))
     with pytest.raises(RuntimeError, match="`--device auto --precision nf4` is not supported yet"):
-        QwenModel().load_runtime(dataset, ctx)
+        QwenModel().validate_auto_device_request(request)
 
 
 def test_qwen_load_runtime_nf4_install_failure_surfaces_manual_retry_hint(
@@ -386,7 +379,7 @@ def test_qwen_load_runtime_nf4_install_failure_surfaces_manual_retry_hint(
         config_path=None,
         options=QwenOptions(),
         weights_dir=tmp_path / "weights",
-        hub_dir=tmp_path / "hub",
+        models_dir=tmp_path / "models",
         model_cache=tmp_path / "cache" / "qwen",
     )
 

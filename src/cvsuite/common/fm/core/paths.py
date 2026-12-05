@@ -1,14 +1,16 @@
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
-from typing import Dict, Iterable, List, Mapping, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Sequence, Tuple
 
-# Snapshot of the environment as it looked before anything mutated it. `ensure_hf_caches`
-# rewrites HF_HOME, HF_HUB_CACHE and XDG_CACHE_HOME in os.environ, and every root below is
-# derived from one of those. Resolving from a snapshot taken at import makes the roots
-# independent of whether a provider happened to call `ensure_hf_caches` first.
+# Snapshot of the environment as it looked before provider code or libraries mutated it, so
+# root resolution never depends on what ran first.
 _ENV_AT_IMPORT: Dict[str, str] = dict(os.environ)
+
+MODEL_MARKER_NAME = ".cvsuite.json"
+WEIGHT_SUFFIXES = frozenset({".safetensors", ".bin", ".pt", ".pth", ".ckpt", ".gguf", ".h5", ".msgpack", ".onnx", ".ts"})
 
 
 def _dotenv_search_roots() -> List[Path]:
@@ -100,7 +102,7 @@ def _snapshot_env_path(*keys: str) -> Path | None:
 
 
 def cvsuite_home() -> Path:
-    """Root of everything cvsuite caches: provider runtimes, weights and staging."""
+    """Root of everything cvsuite caches: models, provider runtimes and provider artifacts."""
 
     explicit = _snapshot_env_path("CVSUITE_HOME")
     if explicit is not None:
@@ -111,8 +113,17 @@ def cvsuite_home() -> Path:
     return Path.home() / ".cache" / "cvsuite"
 
 
+def models_dir() -> Path:
+    """Model repos as plain `<org>/<name>` folders."""
+
+    explicit = _snapshot_env_path("CVSUITE_MODELS_DIR")
+    if explicit is not None:
+        return explicit
+    return cvsuite_home() / "models"
+
+
 def hub_dir() -> Path:
-    """Shared Hugging Face repo cache, in standard hub layout."""
+    """Hugging Face cache, in standard hub layout, for whatever third-party libraries fetch on their own."""
 
     explicit = _snapshot_env_path("CVSUITE_HUB_DIR")
     if explicit is not None:
@@ -125,9 +136,13 @@ def providers_dir() -> Path:
 
 
 def user_hf_hub_dir() -> Path | None:
-    """The user's own Hugging Face hub cache, or None when it is cvsuite's own hub."""
+    """The user's own Hugging Face hub cache, or None when it is cvsuite's own hub.
 
-    resolved = _snapshot_env_path("HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE")
+    FMRunner points the provider's HF_HUB_CACHE at cvsuite's hub, so it hands the user's
+    cache over in FM_USER_HF_HUB.
+    """
+
+    resolved = _snapshot_env_path("FM_USER_HF_HUB", "HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE")
     if resolved is None:
         hf_home = _snapshot_env_path("HF_HOME")
         resolved = (hf_home / "hub") if hf_home is not None else Path.home() / ".cache" / "huggingface" / "hub"
@@ -199,58 +214,83 @@ def resolve_cached_hf_snapshot(repo_cache_dir: Path, revision: str | None = None
     return snapshot_dir, snapshot_dir.name
 
 
-def shared_repo_target(
+def model_dir(root: Path, model_id: str) -> Path:
+    org, name = model_id.split("/")
+    return root / org / name
+
+
+def is_complete_snapshot(snapshot: Path, require_patterns: Sequence[str] | None = None) -> bool:
+    """Whether a snapshot cvsuite did not download is safe to load from.
+
+    A user may well have fetched only part of a repo. Without `require_patterns` the
+    snapshot needs a weight file and every shard its weight indexes name.
+    """
+
+    if require_patterns:
+        matches = [list(snapshot.glob(pattern)) for pattern in require_patterns]
+        return all(found and all(path.exists() for path in found) for found in matches)
+    entries = list(snapshot.rglob("*"))
+    if not all(path.exists() for path in entries):
+        return False
+    if not any(path.suffix in WEIGHT_SUFFIXES for path in entries):
+        return False
+    for index in snapshot.rglob("*.index.json"):
+        shards = json.loads(index.read_text(encoding="utf-8")).get("weight_map", {}).values()
+        if not all((index.parent / shard).exists() for shard in set(shards)):
+            return False
+    return True
+
+
+def shared_snapshot(
     model_id: str,
     revision: str | None = None,
     require_patterns: Sequence[str] | None = None,
 ) -> Path | None:
-    """The user's HF cache dir for `model_id`, but only when it holds a usable snapshot.
-
-    A share is rejected when the snapshot is missing, is the wrong revision, or does not
-    contain every `require_patterns` entry the caller needs -- a user may well have fetched
-    only part of a repo. Rejecting means the caller downloads a private copy, so cvsuite
-    never has to write into a cache it does not own.
-    """
+    """The snapshot of `model_id` in the user's HF cache, only when it is complete."""
 
     user_hub = user_hf_hub_dir()
-    if user_hub is None or not user_hub.is_dir():
+    if user_hub is None:
         return None
-    repo_dir = hf_repo_cache_dir(user_hub, model_id)
-    if not repo_dir.is_dir():
+    snapshot, _revision = resolve_cached_hf_snapshot(hf_repo_cache_dir(user_hub, model_id), revision)
+    if snapshot is None or not is_complete_snapshot(snapshot, require_patterns):
         return None
-    snapshot_path, _revision = resolve_cached_hf_snapshot(repo_dir, revision)
-    if snapshot_path is None:
+    return snapshot
+
+
+def read_model_marker(path: Path) -> Dict[str, Any] | None:
+    marker = path / MODEL_MARKER_NAME
+    if not marker.is_file():
         return None
-    for pattern in require_patterns or ():
-        if not any(snapshot_path.glob(pattern)):
-            return None
-    return repo_dir
+    return json.loads(marker.read_text(encoding="utf-8"))
 
 
-def link_shared_repo(hub: Path, model_id: str, target: Path) -> Path:
-    """Point `<hub>/models--org--name` at `target`, replacing a stale link if present."""
-
-    repo_cache = hf_repo_cache_dir(hub, model_id)
-    if repo_cache.is_symlink():
-        if _same_path(repo_cache, target):
-            return repo_cache
-        repo_cache.unlink()
-    hub.mkdir(parents=True, exist_ok=True)
-    repo_cache.symlink_to(target, target_is_directory=True)
-    return repo_cache
+def write_model_marker(path: Path, *, revision: str, requested: str | None, full: bool) -> None:
+    payload = {"revision": revision, "requested": requested, "full": full}
+    (path / MODEL_MARKER_NAME).write_text(json.dumps(payload), encoding="utf-8")
 
 
-def drop_stale_share(repo_cache: Path, revision: str | None = None) -> bool:
-    """Unlink `repo_cache` when it is a symlink that no longer resolves to a usable repo.
+def model_dir_revision(path: Path) -> str:
+    if path.is_symlink():
+        return path.resolve().name
+    return read_model_marker(path)["revision"]
 
-    Returns True when the caller must treat the repo as absent. The link target is never
-    deleted: a share belongs to whoever created it.
+
+def is_usable_model_dir(path: Path, revision: str | None = None, require_patterns: Sequence[str] | None = None) -> bool:
+    """Whether `path` can be loaded as is.
+
+    A symlink is a share and is judged by its content. An owned folder is judged by the
+    marker written after a finished download, so an interrupted one is never loaded.
     """
 
-    if not repo_cache.is_symlink():
+    if path.is_symlink():
+        return (
+            path.is_dir()
+            and revision in (None, path.resolve().name)
+            and is_complete_snapshot(path, require_patterns)
+        )
+    marker = read_model_marker(path)
+    if marker is None or revision not in (None, marker["revision"], marker["requested"]):
         return False
-    snapshot_path, _revision = resolve_cached_hf_snapshot(repo_cache, revision)
-    if snapshot_path is not None:
-        return False
-    repo_cache.unlink()
-    return True
+    if require_patterns:
+        return all(any(path.glob(pattern)) for pattern in require_patterns)
+    return marker["full"]

@@ -239,15 +239,10 @@ class Sam3Model(BaseGroundModel[Sam3Options, Sam3Runtime]):
                 "sam3 dependencies are missing; run models/setup_venv/sam3.sh inside the fm cache."
             ) from _SAM3_IMPORT_ERROR
 
-        stage_dir = getattr(ctx, "stage_dir", None)
-        cache_root = ctx.weights_dir or stage_dir
-        if cache_root:
-            # Keep SAM3 downloads in the durable model weights cache rather than
-            # the per-run stage directory, which is cleared after each run.
-            utils.ensure_hf_caches(cache_root)
-            os.environ.setdefault("SAM3_CACHE", str(cache_root))
-            print(f"[sam3] cache root: {cache_root}")
-            print("[sam3] loading model assets; first run may download facebook/sam3 and stay quiet for a while")
+        utils.ensure_hf_token()
+        if ctx.weights_dir:
+            os.environ.setdefault("SAM3_CACHE", str(ctx.weights_dir))
+        print("[sam3] loading model assets; first run may download facebook/sam3 and stay quiet for a while")
 
         device_pref = utils.normalize_device_pref(ctx.request.device)
         if device_pref == "cpu":

@@ -1,18 +1,17 @@
 from __future__ import annotations
 
-import importlib
 import inspect
+import sys
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
 import torch
 from transformers import AutoImageProcessor, AutoModel, AutoProcessor, AutoTokenizer
-from transformers.dynamic_module_utils import HF_MODULES_CACHE, _sanitize_module_name, init_hf_modules
+from transformers.dynamic_module_utils import get_class_from_dynamic_module
 
 from cvsuite.common.core import VisionDataset
 from cvsuite.common.fm.core import utils
-from cvsuite.common.fm.core.paths import hf_repo_cache_dir
 from cvsuite.common.fm.providers.base import BatchResult, RuntimeContext
 from cvsuite.common.fm.providers.bases import BaseVLMModel
 from cvsuite.common.fm.providers.bases.vlm import VLMJob
@@ -23,62 +22,12 @@ PARAMS = "8B"
 MODEL_ALIASES = ("minicpm-v",)
 
 
-def _resolve_model_revision(model_id: str, revision: str | None, hub_dir: Path | None) -> str | None:
-    if revision:
-        return revision
-    if model_id == DEFAULT_MODEL_ID:
-        return DEFAULT_HF_REVISION
-    if hub_dir is None or "/" not in model_id:
-        return None
-    ref_path = hf_repo_cache_dir(hub_dir, model_id) / "refs" / "main"
-    try:
-        cached_revision = ref_path.read_text(encoding="utf-8").strip()
-    except OSError:
-        return None
-    return cached_revision or None
-
-
-def _resolve_snapshot_dir(model_id: str, revision: str | None, hub_dir: Path | None) -> Path | None:
-    if revision is None or hub_dir is None or "/" not in model_id:
-        return None
-    return hf_repo_cache_dir(hub_dir, model_id) / "snapshots" / revision
-
-
-def _has_cached_snapshot(model_id: str, revision: str | None, hub_dir: Path | None) -> bool:
-    snapshot_dir = _resolve_snapshot_dir(model_id, revision, hub_dir)
-    if snapshot_dir is None or not snapshot_dir.is_dir():
-        return False
-    required = (
-        "config.json",
-        "configuration_minicpm.py",
-        "modeling_minicpmv.py",
-        "modeling_navit_siglip.py",
-        "resampler.py",
-        "model.safetensors.index.json",
-    )
-    return all((snapshot_dir / name).exists() for name in required)
-
-
-def _patch_remote_minicpm_init(model_id: str, revision: str | None) -> None:
-    if revision is None or "/" not in model_id:
+def _patch_remote_minicpm_init(model_path: Path | None) -> None:
+    if model_path is None or not (model_path / "modeling_minicpmv.py").is_file():
         return
-    namespace, repo = model_id.split("/", 1)
-    module_name = ".".join(
-        (
-            "transformers_modules",
-            _sanitize_module_name(namespace),
-            _sanitize_module_name(repo),
-            revision,
-            "modeling_minicpmv",
-        )
-    )
     with suppress(Exception):
-        init_hf_modules()
-        modules_cache = Path(HF_MODULES_CACHE)
-        if not modules_cache.exists():
-            return
-        module = importlib.import_module(module_name)
-        minicpm_cls = getattr(module, "MiniCPMV", None)
+        loaded_cls = get_class_from_dynamic_module("modeling_minicpmv.MiniCPMV", str(model_path))
+        minicpm_cls = getattr(sys.modules[loaded_cls.__module__], "MiniCPMV", None)
         if minicpm_cls is None or getattr(minicpm_cls, "_cvsuite_post_init_patched", False):
             return
         original_init = minicpm_cls.__init__
@@ -165,11 +114,10 @@ class MiniCPMVModel(BaseVLMModel[MiniCPMVOptions, MiniCPMVRuntime]):
 
     def load_runtime(self, dataset: VisionDataset, ctx: RuntimeContext[MiniCPMVOptions]) -> MiniCPMVRuntime:
         cfg = self.load_dataclass_config(ctx.config_path, MiniCPMVConfig, ctx.options)
-        requested_revision = _resolve_model_revision(cfg.model_id, cfg.revision, ctx.hub_dir)
+        requested_revision = cfg.revision or (DEFAULT_HF_REVISION if cfg.model_id == DEFAULT_MODEL_ID else None)
         source = utils.materialize_hf_model_source(
             cfg.model_id,
-            hub_dir=ctx.hub_dir,
-            stage_dir=getattr(ctx, "stage_dir", None),
+            models_dir=ctx.models_dir,
             caller_cwd=getattr(ctx, "caller_cwd", Path.cwd()),
             revision=requested_revision,
         )
@@ -177,13 +125,13 @@ class MiniCPMVModel(BaseVLMModel[MiniCPMVOptions, MiniCPMVRuntime]):
         precision = self.resolve_runtime_precision(dataset, ctx, device)
         dtype = precision.compute_dtype
         default_device_map = self.resolve_device_map(ctx.request.device)
-        revision = source.revision or requested_revision
+        revision = source.revision
         shared_kwargs = utils.build_hf_source_kwargs(
             source,
             trust_remote_code=cfg.trust_remote_code,
         )
 
-        _patch_remote_minicpm_init(cfg.model_id, revision)
+        _patch_remote_minicpm_init(source.snapshot_path)
 
         with _suppress_legacy_minicpm_image_processor_register():
             processor = AutoProcessor.from_pretrained(

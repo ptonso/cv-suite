@@ -7,10 +7,10 @@ import json
 import os
 import shutil
 import sys
-import tempfile
 import warnings
 from contextlib import nullcontext
 from dataclasses import dataclass
+from fnmatch import fnmatch
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Dict, Iterable, List, Sequence, Tuple, TypeVar
@@ -57,12 +57,13 @@ from cvsuite.common.core import FMRequest, Record
 from cvsuite.common.core import VisionDataset
 
 from .paths import (
-    drop_stale_share,
-    hf_repo_cache_dir,
+    is_usable_model_dir,
     iter_env_var_candidates,
-    link_shared_repo,
-    resolve_cached_hf_snapshot,
-    shared_repo_target,
+    model_dir,
+    model_dir_revision,
+    read_model_marker,
+    shared_snapshot,
+    write_model_marker,
 )
 
 from .prompt_utils import (
@@ -116,11 +117,9 @@ class ResolvedPrecision:
 @dataclass(frozen=True)
 class HFModelSource:
     load_arg: str
-    cache_dir: str | None
     revision: str | None
     local_files_only: bool
     snapshot_path: Path | None = None
-    repo_cache_dir: Path | None = None
 
 
 def _iter_hf_token_candidates() -> Iterable[Tuple[str, str]]:
@@ -265,117 +264,97 @@ def resolve_existing_local_model_path(model_id: str, caller_cwd: Path | None = N
 
 def build_hf_source_kwargs(source: HFModelSource, **kwargs: Any) -> dict[str, Any]:
     merged = dict(kwargs)
-    if source.cache_dir is not None:
-        merged.setdefault("cache_dir", source.cache_dir)
-    if source.revision is not None:
+    if source.revision is not None and source.snapshot_path is None:
         merged.setdefault("revision", source.revision)
     if source.local_files_only:
         merged.setdefault("local_files_only", True)
     return merged
 
 
+def _download_model(
+    model_id: str,
+    target: Path,
+    revision: str | None,
+    allow_patterns: Sequence[str] | None,
+) -> None:
+    """Download into `target` itself, so an interrupted run resumes where it stopped.
+
+    The file list is checked afterwards because `snapshot_download` hands back a half
+    filled folder, with only a warning, when the Hub drops out. The marker comes last.
+    """
+
+    ensure_hf_token()
+    from huggingface_hub import HfApi, snapshot_download
+
+    token = str(os.environ.get("HUGGINGFACE_HUB_TOKEN") or os.environ.get("HF_TOKEN") or "").strip() or None
+    patterns = list(allow_patterns) if allow_patterns is not None else None
+    try:
+        info = HfApi().model_info(model_id, revision=revision, token=token)
+        marker = read_model_marker(target)
+        if marker is not None and marker["revision"] != info.sha:
+            shutil.rmtree(target)
+            marker = None
+        snapshot_download(
+            repo_id=model_id,
+            local_dir=str(target),
+            revision=info.sha,
+            token=token,
+            allow_patterns=patterns,
+        )
+    except Exception as exc:
+        access_error = describe_hf_access_error(exc, model_id)
+        if access_error is not None:
+            raise RuntimeError(access_error) from exc
+        raise
+    missing = [
+        entry.rfilename
+        for entry in info.siblings
+        if (patterns is None or any(fnmatch(entry.rfilename, pattern) for pattern in patterns))
+        and not (target / entry.rfilename).is_file()
+    ]
+    if missing:
+        raise RuntimeError(f"Download of Hugging Face model {model_id!r} is incomplete; missing: {', '.join(missing)}.")
+    full = patterns is None or (marker is not None and marker["full"])
+    write_model_marker(target, revision=info.sha, requested=revision, full=full)
+
+
 def materialize_hf_model_source(
     model_id: str,
     *,
-    hub_dir: Path | None,
-    stage_dir: Path | None,
+    models_dir: Path,
     caller_cwd: Path | None = None,
     revision: str | None = None,
     allow_patterns: Sequence[str] | None = None,
+    share: bool = True,
 ) -> HFModelSource:
+    """Resolve `model_id` to a loadable source, downloading into `models_dir` when needed.
+
+    Pass `share=False` when the caller edits the model files, so the user's own Hugging
+    Face cache is never written to.
+    """
+
     local_path = resolve_existing_local_model_path(model_id, caller_cwd)
     if local_path is not None:
-        return HFModelSource(
-            load_arg=str(local_path),
-            cache_dir=None,
-            revision=None,
-            local_files_only=True,
-            snapshot_path=local_path,
-            repo_cache_dir=None,
-        )
+        return HFModelSource(load_arg=str(local_path), revision=None, local_files_only=True, snapshot_path=local_path)
+    if "/" not in model_id:
+        return HFModelSource(load_arg=model_id, revision=revision, local_files_only=False)
 
-    cache_dir = str(hub_dir) if hub_dir is not None else None
-    if hub_dir is None or "/" not in model_id:
-        return HFModelSource(
-            load_arg=model_id,
-            cache_dir=cache_dir,
-            revision=revision,
-            local_files_only=False,
-            snapshot_path=None,
-            repo_cache_dir=None,
-        )
-
-    hub_dir.mkdir(parents=True, exist_ok=True)
-    repo_cache = hf_repo_cache_dir(hub_dir, model_id)
-    drop_stale_share(repo_cache, revision)
-    snapshot_path, resolved_revision = resolve_cached_hf_snapshot(repo_cache, revision)
-    if snapshot_path is None and not repo_cache.exists():
-        shared = shared_repo_target(model_id, revision, require_patterns=allow_patterns)
-        if shared is not None:
-            repo_cache = link_shared_repo(hub_dir, model_id, shared)
-            snapshot_path, resolved_revision = resolve_cached_hf_snapshot(repo_cache, revision)
-    if stage_dir is None:
-        return HFModelSource(
-            load_arg=model_id,
-            cache_dir=str(hub_dir),
-            revision=resolved_revision or revision,
-            local_files_only=snapshot_path is not None,
-            snapshot_path=snapshot_path,
-            repo_cache_dir=repo_cache,
-        )
-
-    stage_dir.mkdir(parents=True, exist_ok=True)
-    if snapshot_path is None:
-        stage_work_dir = Path(tempfile.mkdtemp(prefix="hf-", dir=str(stage_dir)))
-        try:
-            ensure_hf_caches(stage_work_dir)
-            from huggingface_hub import snapshot_download
-
-            token = str(os.environ.get("HUGGINGFACE_HUB_TOKEN") or os.environ.get("HF_TOKEN") or "").strip() or None
-            try:
-                downloaded_snapshot = Path(
-                    snapshot_download(
-                        repo_id=model_id,
-                        cache_dir=str(stage_work_dir),
-                        revision=revision,
-                        token=token,
-                        allow_patterns=list(allow_patterns) if allow_patterns is not None else None,
-                    )
-                )
-            except Exception as exc:
-                access_error = describe_hf_access_error(exc, model_id)
-                if access_error is not None:
-                    raise RuntimeError(access_error) from exc
-                raise
-            staged_repo_cache = hf_repo_cache_dir(stage_work_dir, model_id)
-            if not staged_repo_cache.exists():
-                raise RuntimeError(
-                    f"Hugging Face download for {model_id!r} did not populate the staged repo cache at {staged_repo_cache}."
-                )
-            if repo_cache.is_symlink():
-                repo_cache.unlink()
-            elif repo_cache.exists():
-                shutil.rmtree(repo_cache)
-            try:
-                staged_repo_cache.replace(repo_cache)
-            except OSError:
-                shutil.move(str(staged_repo_cache), str(repo_cache))
-            snapshot_path, resolved_revision = resolve_cached_hf_snapshot(repo_cache, revision)
-            if snapshot_path is None and downloaded_snapshot.exists():
-                snapshot_path = downloaded_snapshot
-                if downloaded_snapshot.parent.name == "snapshots":
-                    resolved_revision = downloaded_snapshot.name
-        finally:
-            shutil.rmtree(stage_work_dir, ignore_errors=True)
-    ensure_hf_caches(stage_dir, hub=hub_dir)
+    target = model_dir(models_dir, model_id)
+    if target.is_symlink() and not (share and is_usable_model_dir(target, revision, allow_patterns)):
+        target.unlink()
+    if not is_usable_model_dir(target, revision, allow_patterns):
+        snapshot = shared_snapshot(model_id, revision, allow_patterns) if share and not target.exists() else None
+        if snapshot is None:
+            _download_model(model_id, target, revision, allow_patterns)
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.symlink_to(snapshot, target_is_directory=True)
 
     return HFModelSource(
-        load_arg=model_id,
-        cache_dir=str(hub_dir),
-        revision=resolved_revision or revision,
+        load_arg=str(target),
+        revision=model_dir_revision(target),
         local_files_only=True,
-        snapshot_path=snapshot_path,
-        repo_cache_dir=repo_cache,
+        snapshot_path=target,
     )
 
 
@@ -383,21 +362,19 @@ def materialize_hf_file(
     repo_id: str,
     filename: str,
     *,
-    hub_dir: Path | None,
-    stage_dir: Path | None,
+    models_dir: Path,
     caller_cwd: Path | None = None,
     revision: str | None = None,
 ) -> Path:
     source = materialize_hf_model_source(
         repo_id,
-        hub_dir=hub_dir,
-        stage_dir=stage_dir,
+        models_dir=models_dir,
         caller_cwd=caller_cwd,
         revision=revision,
         allow_patterns=[filename],
     )
     if source.snapshot_path is None:
-        raise RuntimeError(f"Could not resolve a cached snapshot for Hugging Face repo {repo_id!r}.")
+        raise RuntimeError(f"Could not resolve a local folder for Hugging Face repo {repo_id!r}.")
     file_path = source.snapshot_path / filename
     if not file_path.exists():
         raise RuntimeError(f"Hugging Face repo {repo_id!r} is missing expected file {filename!r} in {source.snapshot_path}.")
@@ -805,35 +782,9 @@ def dataset_ground_prompts(dataset: VisionDataset) -> List[str]:
     return prompts
 
 
-def ensure_hf_caches(cache_root: Path | None, *, hub: Path | None = None) -> None:
-    """Redirect Hugging Face and torch caches under `cache_root`.
+def ensure_hf_token() -> None:
+    """Export the first valid Hugging Face token, or drop invalid ones so downloads go anonymous."""
 
-    Containment is the point: when `cache_root` is a staging directory, everything a
-    download pulls in transitively lands there and dies with it, so the durable cache only
-    ever receives a finished snapshot. Pass `hub` to send repo downloads to the shared hub
-    instead -- correct for a durable `cache_root`, wrong during staging.
-    """
-
-    if not cache_root:
-        return
-    cache_root.mkdir(parents=True, exist_ok=True)
-    hf_home = cache_root / "hf_home"
-    hf_hub_cache = hub if hub is not None else cache_root / "hub"
-    datasets_cache = cache_root / "datasets"
-    xdg_cache = cache_root / "xdg"
-    torch_home = cache_root / "torch"
-    for path in (hf_home, hf_hub_cache, datasets_cache, xdg_cache, torch_home):
-        path.mkdir(parents=True, exist_ok=True)
-
-    # Force all Hugging Face and torch caches to model-local paths.
-    os.environ["HF_HOME"] = str(hf_home)
-    os.environ["HF_HUB_CACHE"] = str(hf_hub_cache)
-    os.environ["HUGGINGFACE_HUB_CACHE"] = str(hf_hub_cache)
-    for key in ("TRANSFORMERS_CACHE", "PYTORCH_TRANSFORMERS_CACHE", "PYTORCH_PRETRAINED_BERT_CACHE"):
-        os.environ.pop(key, None)
-    os.environ["HF_DATASETS_CACHE"] = str(datasets_cache)
-    os.environ["XDG_CACHE_HOME"] = str(xdg_cache)
-    os.environ["TORCH_HOME"] = str(torch_home)
     had_token_candidate = False
     for token, source in _iter_hf_token_candidates():
         had_token_candidate = True

@@ -32,28 +32,28 @@ def _render_size(num_bytes: int, raw_bytes: bool) -> str:
 
 def _print_roots() -> None:
     print(f"cache root: {core.resolve_cache_root()}")
+    print(f"models:     {core.resolve_models_dir()}")
     print(f"hub:        {core.resolve_hub_dir()}")
     user_hub = core.resolve_user_hf_hub()
     print(f"hf cache:   {user_hub if user_hub else '(none detected)'}")
 
 
-def _print_hub(hub: core.HubCacheInfo, *, raw_bytes: bool) -> None:
-    if not hub.repos:
-        return
-    print(f"hub repos: {len(hub.repos)} ({hub.shared_count} shared)")
-    for repo in hub.repos:
-        if repo.shared:
-            print(f"  shared  {repo.repo} -> {repo.target}")
-        else:
-            print(f"  owned   {repo.repo}  {_render_size(repo.size, raw_bytes)}")
-    print(f"  owned total: {_render_size(hub.owned_size, raw_bytes)}")
+def _print_models(cache: core.ModelCacheInfo, *, raw_bytes: bool) -> None:
+    if cache.models:
+        print(f"models: {len(cache.models)} ({cache.shared_count} shared)")
+        for model in cache.models:
+            detail = f"-> {model.target}" if model.target else f" {_render_size(model.size, raw_bytes)}"
+            print(f"  {model.state:<7} {model.repo} {detail}")
+        print(f"  owned total: {_render_size(cache.owned_size, raw_bytes)}")
+    if cache.hub_size:
+        print(f"library hub: {_render_size(cache.hub_size, raw_bytes)}  {cache.hub_root}")
 
 
-def _print_human(infos: list[core.ProviderCacheInfo], hub: core.HubCacheInfo, *, raw_bytes: bool) -> None:
+def _print_human(infos: list[core.ProviderCacheInfo], cache: core.ModelCacheInfo, *, raw_bytes: bool) -> None:
     _print_roots()
-    _print_hub(hub, raw_bytes=raw_bytes)
+    _print_models(cache, raw_bytes=raw_bytes)
     if not infos:
-        if not hub.repos:
+        if not cache.models and not cache.hub_size:
             print("no shared FM caches found")
         return
 
@@ -75,25 +75,27 @@ def run(args: argparse.Namespace) -> int:
         if missing:
             raise SystemExit(f"No cache entry found for: {', '.join(missing)}")
     infos = _sort_infos(infos, args.sort)
-    hub = core.describe_hub()
+    cache = core.describe_models()
 
     if args.json:
         payload = {
             "cache_root": str(core.resolve_cache_root()),
-            "hub_dir": str(hub.root),
+            "models_dir": str(cache.root),
+            "hub_dir": str(cache.hub_root),
             "hf_cache": str(core.resolve_user_hf_hub() or ""),
-            "hub": {
-                "owned_size": hub.owned_size,
-                "shared_count": hub.shared_count,
+            "hub_size": cache.hub_size,
+            "models": {
+                "owned_size": cache.owned_size,
+                "shared_count": cache.shared_count,
                 "repos": [
                     {
-                        "repo": repo.repo,
-                        "path": str(repo.path),
-                        "shared": repo.shared,
-                        "target": str(repo.target) if repo.target else None,
-                        "size": repo.size,
+                        "repo": model.repo,
+                        "path": str(model.path),
+                        "state": model.state,
+                        "target": str(model.target) if model.target else None,
+                        "size": model.size,
                     }
-                    for repo in hub.repos
+                    for model in cache.models
                 ],
             },
             "providers": [
@@ -117,5 +119,5 @@ def run(args: argparse.Namespace) -> int:
         print(json.dumps(payload, indent=2))
         return 0
 
-    _print_human(infos, hub, raw_bytes=bool(args.bytes))
+    _print_human(infos, cache, raw_bytes=bool(args.bytes))
     return 0

@@ -9,8 +9,8 @@ The fm runner executes a model entrypoint inside a managed venv with the followi
 - Env: FM_CALLER_CWD contains the working directory of the caller; use it to resolve
   relative paths if needed.
 - Caches: two different roots, do not mix them.
-  - ctx.hub_dir (FM_HUB_DIR) is the shared Hugging Face repo cache. Pass it to
-    utils.materialize_hf_model_source(hub_dir=...) so a model the user already has is
+  - ctx.models_dir (FM_MODELS_DIR) holds model repos as <org>/<name> folders. Pass it to
+    utils.materialize_hf_model_source(models_dir=...) so a model the user already has is
     symlinked from their own HF cache instead of downloaded again.
   - ctx.weights_dir (FM_WEIGHTS_DIR) is this provider's own writable directory, for
     artifacts that are not HF repos (direct URL downloads, framework-managed checkpoints).

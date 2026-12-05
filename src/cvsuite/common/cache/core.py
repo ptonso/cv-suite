@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import Iterable, Sequence
 
 from cvsuite.common.fm.core.paths import hub_dir as resolve_hub_root
+from cvsuite.common.fm.core.paths import models_dir as resolve_models_root
+from cvsuite.common.fm.core.paths import read_model_marker
 from cvsuite.common.fm.core.paths import providers_dir as resolve_providers_root
 from cvsuite.common.fm.core.paths import user_hf_hub_dir
 from cvsuite.common.fm.core.runner import get_fm_cache_root
@@ -14,7 +16,7 @@ PROVIDER_CACHE_ALIASES = {
     "minicpm-v": "minicpm_v",
 }
 
-PURGE_PARTS = ("all", "venv", "weights", "pkgs", "hub")
+PURGE_PARTS = ("all", "venv", "weights", "pkgs", "models")
 
 
 @dataclass(frozen=True)
@@ -34,26 +36,29 @@ class ProviderCacheInfo:
 
 
 @dataclass(frozen=True)
-class HubRepoInfo:
-    """One Hugging Face repo in the shared hub.
+class ModelInfo:
+    """One `<org>/<name>` folder in the models directory.
 
-    `shared` means the entry is a symlink into a cache cvsuite does not own, so its bytes
-    are not cvsuite's to count or to delete -- only the link is.
+    A `shared` entry is a symlink into a cache cvsuite does not own, so its bytes are not
+    cvsuite's to count or to delete -- only the link is. A `partial` one is an unfinished
+    download that the next run resumes.
     """
 
     repo: str
     path: Path
-    shared: bool
+    state: str
     target: Path | None
     size: int
 
 
 @dataclass(frozen=True)
-class HubCacheInfo:
+class ModelCacheInfo:
     root: Path
-    repos: list[HubRepoInfo]
+    models: list[ModelInfo]
     owned_size: int
     shared_count: int
+    hub_root: Path
+    hub_size: int
 
 
 @dataclass(frozen=True)
@@ -74,6 +79,10 @@ def resolve_providers_dir() -> Path:
 
 def resolve_hub_dir() -> Path:
     return resolve_hub_root()
+
+
+def resolve_models_dir() -> Path:
+    return resolve_models_root()
 
 
 def resolve_user_hf_hub() -> Path | None:
@@ -156,29 +165,29 @@ def list_provider_caches(
     return [info for info in infos if info.provider in wanted]
 
 
-def describe_hub(hub_root: Path | None = None) -> HubCacheInfo:
-    root = hub_root or resolve_hub_dir()
-    repos: list[HubRepoInfo] = []
-    if root.is_dir():
-        for child in sorted(root.iterdir()):
-            if not child.name.startswith("models--"):
-                continue
-            shared = child.is_symlink()
-            target = child.resolve() if shared else None
-            repos.append(
-                HubRepoInfo(
-                    repo=child.name,
-                    path=child,
-                    shared=shared,
-                    target=target,
-                    size=0 if shared else _walk_size(child),
-                )
-            )
-    return HubCacheInfo(
+def _describe_model(path: Path) -> ModelInfo:
+    shared = path.is_symlink()
+    state = "shared" if shared else "owned" if read_model_marker(path) else "partial"
+    return ModelInfo(
+        repo=f"{path.parent.name}/{path.name}",
+        path=path,
+        state=state,
+        target=path.resolve() if shared else None,
+        size=0 if shared else _walk_size(path),
+    )
+
+
+def describe_models(models_root: Path | None = None) -> ModelCacheInfo:
+    root = models_root or resolve_models_dir()
+    models = [_describe_model(path) for path in sorted(root.glob("*/*")) if path.is_symlink() or path.is_dir()]
+    hub_root = resolve_hub_dir()
+    return ModelCacheInfo(
         root=root,
-        repos=repos,
-        owned_size=sum(repo.size for repo in repos),
-        shared_count=sum(1 for repo in repos if repo.shared),
+        models=models,
+        owned_size=sum(model.size for model in models),
+        shared_count=sum(1 for model in models if model.state == "shared"),
+        hub_root=hub_root,
+        hub_size=_walk_size(hub_root),
     )
 
 
@@ -203,7 +212,7 @@ def plan_purge(
     infos: Sequence[ProviderCacheInfo],
     *,
     part: str,
-    hub: HubCacheInfo | None = None,
+    models: ModelCacheInfo | None = None,
 ) -> list[PurgeAction]:
     actions: list[PurgeAction] = []
     for info in infos:
@@ -217,9 +226,11 @@ def plan_purge(
             actions.append(PurgeAction(provider=info.provider, part="weights", path=info.weights_dir, size=info.weights_size))
         if part == "pkgs" and info.pkgs_dir.exists():
             actions.append(PurgeAction(provider=info.provider, part="pkgs", path=info.pkgs_dir, size=info.pkgs_size))
-    if hub is not None and part in {"all", "hub"}:
-        for repo in hub.repos:
-            actions.append(PurgeAction(provider=repo.repo, part="hub", path=repo.path, size=repo.size))
+    if models is not None and part in {"all", "models"}:
+        for model in models.models:
+            actions.append(PurgeAction(provider=model.repo, part="models", path=model.path, size=model.size))
+        if models.hub_root.exists():
+            actions.append(PurgeAction(provider="hub", part="models", path=models.hub_root, size=models.hub_size))
     return actions
 
 
@@ -227,12 +238,12 @@ def apply_purge(actions: Sequence[PurgeAction]) -> None:
     cache_root = resolve_cache_root().resolve()
     for action in actions:
         _remove_cache_path(action.path, cache_root)
-        if action.part in {"venv", "weights", "pkgs"}:
-            provider_root = action.path.parent
-            if provider_root.is_dir() and not any(provider_root.iterdir()):
-                provider_root.rmdir()
+        if action.part != "all":
+            parent = action.path.parent
+            if parent != cache_root and parent.is_dir() and not any(parent.iterdir()):
+                parent.rmdir()
 
-    for directory in (resolve_hub_dir(), resolve_providers_dir(), cache_root):
+    for directory in (resolve_hub_dir(), resolve_models_dir(), resolve_providers_dir(), cache_root):
         if directory.is_dir() and not any(directory.iterdir()):
             directory.rmdir()
 
@@ -240,7 +251,7 @@ def apply_purge(actions: Sequence[PurgeAction]) -> None:
 def _remove_cache_path(path: Path, cache_root: Path) -> None:
     """Delete one cache entry, refusing anything cvsuite does not own.
 
-    A symlink is only ever unlinked: a shared hub entry points into the user's own Hugging
+    A symlink is only ever unlinked: a shared model entry points into the user's own Hugging
     Face cache, and following it would delete models other applications depend on.
     """
 

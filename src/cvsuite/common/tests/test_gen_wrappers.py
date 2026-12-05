@@ -84,14 +84,14 @@ EDIT_MODELS = {
         "module": "cvsuite.common.fm.providers.edit.dim_edit",
         "backend": "dim-edit",
         "hf_model": "stdKonjac/DIM-4.6B-Edit",
-        "managed_auto": False,
+        "managed_auto": True,
         "nf4": True,
     },
     "ovis_u1_3b": {
         "module": "cvsuite.common.fm.providers.edit.ovis_u1_3b",
         "backend": "ovis-u1",
         "hf_model": "AIDC-AI/Ovis-U1-3B",
-        "managed_auto": False,
+        "managed_auto": True,
         "nf4": False,
     },
 }
@@ -104,7 +104,7 @@ def _ctx(tmp_path: Path, model, *, request: FMRequest | None = None):
         config_path=None,
         work_dir=tmp_path / "run",
         weights_dir=tmp_path / "weights",
-        hub_dir=tmp_path / "hub",
+        models_dir=tmp_path / "models",
         stage_dir=tmp_path / "stage",
         caller_cwd=tmp_path,
         model_cache=tmp_path / "model-cache",
@@ -117,11 +117,11 @@ def _ctx(tmp_path: Path, model, *, request: FMRequest | None = None):
 @pytest.mark.parametrize("model_id, spec", list(CREATE_MODELS.items()) + list(EDIT_MODELS.items()))
 def test_generation_wrappers_are_registered_under_base_aligned_packages(model_id: str, spec: dict[str, object]) -> None:
     assert MODEL_MODULES[model_id] == spec["module"]
-    assert ".models.gen." not in MODEL_MODULES[model_id]
+    assert ".providers.gen." not in MODEL_MODULES[model_id]
     if model_id in CREATE_MODELS:
-        assert ".models.create." in MODEL_MODULES[model_id]
+        assert ".providers.create." in MODEL_MODULES[model_id]
     else:
-        assert ".models.edit." in MODEL_MODULES[model_id]
+        assert ".providers.edit." in MODEL_MODULES[model_id]
 
 
 @pytest.mark.parametrize("model_id, spec", CREATE_MODELS.items())
@@ -296,7 +296,7 @@ def test_diffusers_backend_does_not_pass_explicit_device_map_dicts(
     backend.ctx = SimpleNamespace(
         request=FMRequest(provider="qwen_image", task="gen", device="gpu", precision="fp32"),
         weights_dir=tmp_path / "weights",
-        hub_dir=tmp_path / "hub",
+        models_dir=tmp_path / "models",
         stage_dir=tmp_path / "stage",
         model_cache=tmp_path / "model-cache",
     )
@@ -319,14 +319,14 @@ def test_diffusers_backend_preserves_managed_auto_device_map(
     backend.device = torch.device("cuda")
     backend.ctx = SimpleNamespace(
         request=FMRequest(
-            model="qwen_image",
+            provider="qwen_image",
             task="gen",
             device="auto",
             precision="fp32",
             max_gpu_memory="20GiB",
         ),
         weights_dir=tmp_path / "weights",
-        hub_dir=tmp_path / "hub",
+        models_dir=tmp_path / "models",
         stage_dir=tmp_path / "stage",
         model_cache=tmp_path / "model-cache",
     )
@@ -710,30 +710,30 @@ def test_dim_flash_attention_patch_adds_sdpa_fallback(tmp_path: Path) -> None:
         "\n"
         "    def generate(self, y, guidance_scale, num_inference_steps):\n"
         "        generator = torch.Generator(device=y.device).manual_seed(233)\n"
-        "        scheduler = DPMS(\n"
-        "            self.model,\n"
-        "            condition=y,\n"
-        "            uncondition=null_y,\n"
-        "            guidance_type=guidance_type,\n"
-        "            # cfg_scale=guidance_scale,\n"
-        "            cfg_scale=7.5,\n"
-        "            pag_scale=pag_guidance_scale,\n"
-        "            pag_applied_layers=self.config.model.pag_applied_layers,\n"
-        "            model_type=\"flow\",\n"
-        "            model_kwargs=model_kwargs,\n"
-        "            schedule=\"FLOW\",\n"
-        "            with_latents_condition=self.model_args.with_latents_condition,\n"
-        "            latents_condition=latents_condition\n"
-        "        )\n"
-        "        _latents_denoised = scheduler.sample(\n"
-        "            z,\n"
-        "            # steps=num_inference_steps,\n"
-        "            steps=30,\n"
-        "            order=2,\n"
-        "            skip_type=\"time_uniform_flow\",\n"
-        "            method=\"multistep\",\n"
-        "            flow_shift=self.flow_shift,\n"
-        "        )\n"
+        "                scheduler = DPMS(\n"
+        "                    self.model,\n"
+        "                    condition=y,\n"
+        "                    uncondition=null_y,\n"
+        "                    guidance_type=guidance_type,\n"
+        "                    # cfg_scale=guidance_scale,\n"
+        "                    cfg_scale=7.5,\n"
+        "                    pag_scale=pag_guidance_scale,\n"
+        "                    pag_applied_layers=self.config.model.pag_applied_layers,\n"
+        "                    model_type=\"flow\",\n"
+        "                    model_kwargs=model_kwargs,\n"
+        "                    schedule=\"FLOW\",\n"
+        "                    with_latents_condition=self.model_args.with_latents_condition,\n"
+        "                    latents_condition=latents_condition\n"
+        "                )\n"
+        "                _latents_denoised = scheduler.sample(\n"
+        "                    z,\n"
+        "                    # steps=num_inference_steps,\n"
+        "                    steps=30,\n"
+        "                    order=2,\n"
+        "                    skip_type=\"time_uniform_flow\",\n"
+        "                    method=\"multistep\",\n"
+        "                    flow_shift=self.flow_shift,\n"
+        "                )\n"
         "        return generator, _latents_denoised\n",
         encoding="utf-8",
     )

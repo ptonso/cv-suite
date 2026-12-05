@@ -102,13 +102,12 @@ def _extract_state_dict(payload: object) -> Dict[str, torch.Tensor]:
     raise RuntimeError("Orientation checkpoint did not contain a loadable state_dict.")
 
 
-def _download_checkpoint(hub_dir: Path | None, stage_dir: Path | None, caller_cwd: Path) -> Path:
+def _download_checkpoint(models_dir: Path, caller_cwd: Path) -> Path:
     try:
         return utils.materialize_hf_file(
             DEFAULT_MODEL_ID,
             HF_CHECKPOINT,
-            hub_dir=hub_dir,
-            stage_dir=stage_dir,
+            models_dir=models_dir,
             caller_cwd=caller_cwd,
         )
     except Exception as exc:
@@ -128,8 +127,8 @@ def _build_model() -> torch.nn.Module:
     return model
 
 
-def _load_model(hub_dir: Path | None, stage_dir: Path | None, caller_cwd: Path, device: torch.device) -> torch.nn.Module:
-    checkpoint_path = _download_checkpoint(hub_dir, stage_dir, caller_cwd)
+def _load_model(models_dir: Path, caller_cwd: Path, device: torch.device) -> torch.nn.Module:
+    checkpoint_path = _download_checkpoint(models_dir, caller_cwd)
     state_dict = _extract_state_dict(torch.load(checkpoint_path, map_location="cpu"))
     model = _build_model()
     model.load_state_dict(state_dict, strict=True)
@@ -170,8 +169,7 @@ class DeepOrientationModel(BaseClassificationModel[DeepOrientationOptions, DeepO
         device = utils.select_device(ctx.request.device)
         precision = self.resolve_runtime_precision(dataset, ctx, device)
         model = _load_model(
-            ctx.hub_dir,
-            ctx.stage_dir,
+            ctx.models_dir,
             ctx.caller_cwd,
             device,
         )

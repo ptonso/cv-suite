@@ -12,7 +12,7 @@ examples:
   cvsuite common cache-path
   cvsuite common cache-list --json
   cvsuite common cache-purge clip --dry-run
-  cvsuite common cache-purge --all --part hub
+  cvsuite common cache-purge --all --part models
 """
 
 

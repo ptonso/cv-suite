@@ -376,9 +376,9 @@ def _cvsuite_ensure_tensor_on_device(tensor, device, dtype=None):
 
         self.source = utils.materialize_hf_model_source(
             self.model_id,
-            hub_dir=ctx.hub_dir,
-            stage_dir=getattr(ctx, "stage_dir", None),
+            models_dir=ctx.models_dir,
             caller_cwd=getattr(ctx, "caller_cwd", Path.cwd()),
+            share=False,  # remote code is patched in place
         )
         self.patch_remote_code_compat(self.source.snapshot_path)
         load_kwargs, _placement = self.model_wrapper.build_hf_load_kwargs(

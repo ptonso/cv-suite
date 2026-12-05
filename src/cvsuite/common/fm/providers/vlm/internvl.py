@@ -14,11 +14,10 @@ import torchvision.transforms as T
 from PIL import Image
 from torchvision.transforms.functional import InterpolationMode
 from transformers import AutoConfig, AutoModel, AutoTokenizer
-from transformers.dynamic_module_utils import HF_MODULES_CACHE, _sanitize_module_name, init_hf_modules
+from transformers.dynamic_module_utils import get_class_from_dynamic_module
 
 from cvsuite.common.core import VisionDataset
 from cvsuite.common.fm.core import utils
-from cvsuite.common.fm.core.paths import hf_repo_cache_dir
 from cvsuite.common.fm.providers.base import BatchResult, RuntimeContext
 from cvsuite.common.fm.providers.bases import BaseVLMModel
 from cvsuite.common.fm.providers.bases.vlm import VLMJob
@@ -233,19 +232,6 @@ def _resolve_vision_input_spec(
         dtype = tensor.dtype if getattr(tensor, "dtype", None) is not None else fallback_dtype
         return device, dtype
     return fallback_device, fallback_dtype
-
-
-def _resolve_model_revision(model_id: str, revision: str | None, hub_dir: Path | None) -> str | None:
-    if revision:
-        return revision
-    if hub_dir is None or "/" not in model_id:
-        return None
-    ref_path = hf_repo_cache_dir(hub_dir, model_id) / "refs" / "main"
-    try:
-        cached_revision = ref_path.read_text(encoding="utf-8").strip()
-    except OSError:
-        return None
-    return cached_revision or None
 
 
 def _build_drop_path_rates(drop_path_rate: float, num_hidden_layers: int) -> list[float]:
@@ -505,34 +491,13 @@ def _patch_loaded_internvl_chat_model(model: AutoModel) -> None:
     _patch_internvl_chat_class(chat_model_cls, chat_module)
 
 
-def _patch_remote_internvl_encoder(model_id: str, revision: str | None) -> None:
-    if revision is None or "/" not in model_id:
+def _patch_remote_internvl_encoder(model_path: Path | None) -> None:
+    if model_path is None or not (model_path / "modeling_internvl_chat.py").is_file():
         return
-    namespace, repo = model_id.split("/", 1)
-    vit_module_name = ".".join(
-        (
-            "transformers_modules",
-            _sanitize_module_name(namespace),
-            _sanitize_module_name(repo),
-            revision,
-            "modeling_intern_vit",
-        )
-    )
-    chat_module_name = ".".join(
-        (
-            "transformers_modules",
-            _sanitize_module_name(namespace),
-            _sanitize_module_name(repo),
-            revision,
-            "modeling_internvl_chat",
-        )
-    )
     try:
-        init_hf_modules()
-        if not Path(HF_MODULES_CACHE).exists():
-            return
-        vit_module = importlib.import_module(vit_module_name)
-        chat_module = importlib.import_module(chat_module_name)
+        loaded_cls = get_class_from_dynamic_module("modeling_internvl_chat.InternVLChatModel", str(model_path))
+        chat_module = sys.modules[loaded_cls.__module__]
+        vit_module = sys.modules[chat_module.InternVisionModel.__module__]
         encoder_cls = getattr(vit_module, "InternVisionEncoder", None)
         encoder_layer_cls = getattr(vit_module, "InternVisionEncoderLayer", None)
         attention_cls = getattr(vit_module, "InternAttention", None)
@@ -655,8 +620,7 @@ class InternVLModel(BaseVLMModel[InternVLOptions, InternVLRuntime]):
         cfg = self.load_dataclass_config(ctx.config_path, InternVLConfig, ctx.options)
         source = utils.materialize_hf_model_source(
             cfg.model_id,
-            hub_dir=ctx.hub_dir,
-            stage_dir=getattr(ctx, "stage_dir", None),
+            models_dir=ctx.models_dir,
             caller_cwd=getattr(ctx, "caller_cwd", Path.cwd()),
             revision=cfg.revision,
         )
@@ -672,16 +636,9 @@ class InternVLModel(BaseVLMModel[InternVLOptions, InternVLRuntime]):
 
         with _suppress_known_internvl_loader_noise():
             config = AutoConfig.from_pretrained(source.load_arg, **shared_kwargs)
-        revision = (
-            cfg.revision
-            or getattr(config, "_commit_hash", None)
-            or source.revision
-            or _resolve_model_revision(cfg.model_id, None, ctx.hub_dir)
-        )
-        if revision is not None and "revision" not in shared_kwargs:
-            shared_kwargs["revision"] = revision
+        revision = source.revision
 
-        _patch_remote_internvl_encoder(cfg.model_id, revision)
+        _patch_remote_internvl_encoder(source.snapshot_path)
 
         with _suppress_known_internvl_loader_noise(), _force_cpu_linspace_when_default_is_meta():
             placement_kwargs, placement = self.build_hf_load_kwargs(

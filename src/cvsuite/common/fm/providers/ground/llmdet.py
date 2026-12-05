@@ -101,16 +101,14 @@ def _to_device(inputs: dict[str, object], device: torch.device, dtype: torch.dty
 def _setup_model(
     model_id: str,
     cfg: LLMDetConfig,
-    hub_dir: Optional[Path],
-    stage_dir: Optional[Path],
+    models_dir: Path,
     caller_cwd: Path,
     device: torch.device,
     dtype: torch.dtype,
 ) -> Tuple[AutoProcessor, AutoModelForZeroShotObjectDetection]:
     source = utils.materialize_hf_model_source(
         model_id,
-        hub_dir=hub_dir,
-        stage_dir=stage_dir,
+        models_dir=models_dir,
         caller_cwd=caller_cwd,
         revision=cfg.revision,
     )
@@ -141,8 +139,7 @@ class LLMDetModel(BaseGroundModel[LLMDetOptions, LLMDetRuntime]):
         processor, model = _setup_model(
             model_id,
             cfg,
-            ctx.hub_dir,
-            getattr(ctx, "stage_dir", None),
+            ctx.models_dir,
             getattr(ctx, "caller_cwd", Path.cwd()),
             device,
             dtype,

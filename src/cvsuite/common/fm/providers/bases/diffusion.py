@@ -154,8 +154,7 @@ class BaseDiffusersGenerationBackend(BaseGenerationBackend):
         super().__init__(config=config, dataset=dataset, ctx=ctx, mode=mode, model=model)
         self.source = utils.materialize_hf_model_source(
             self.model_id,
-            hub_dir=ctx.hub_dir,
-            stage_dir=getattr(ctx, "stage_dir", None),
+            models_dir=ctx.models_dir,
             caller_cwd=getattr(ctx, "caller_cwd", Path.cwd()),
         )
         self.pipeline, self.placement = self.load_pipeline()

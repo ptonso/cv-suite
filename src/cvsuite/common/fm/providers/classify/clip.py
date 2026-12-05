@@ -118,16 +118,14 @@ def _predict_images(
 
 
 def _load_model(
-    hub_dir: Path | None,
-    stage_dir: Path | None,
+    models_dir: Path,
     caller_cwd: Path,
     device: torch.device,
     dtype: torch.dtype,
 ) -> Tuple[CLIPModel, CLIPProcessor]:
     source = utils.materialize_hf_model_source(
         DEFAULT_MODEL_ID,
-        hub_dir=hub_dir,
-        stage_dir=stage_dir,
+        models_dir=models_dir,
         caller_cwd=caller_cwd,
     )
     previous_verbosity = transformers_logging.get_verbosity()
@@ -166,8 +164,7 @@ class ClipModel(BaseClassificationModel[ClipOptions, ClipRuntime]):
         precision = self.resolve_runtime_precision(dataset, ctx, device)
         dtype = precision.compute_dtype
         model, processor = _load_model(
-            ctx.hub_dir,
-            ctx.stage_dir,
+            ctx.models_dir,
             ctx.caller_cwd,
             device,
             dtype,

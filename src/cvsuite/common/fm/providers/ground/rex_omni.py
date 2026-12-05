@@ -154,8 +154,7 @@ class RexOmniModel(BaseGroundModel[RexOmniOptions, RexOmniRuntime]):
         precision = self.resolve_runtime_precision(dataset, ctx, device)
         source = utils.materialize_hf_model_source(
             cfg.model_id,
-            hub_dir=ctx.hub_dir,
-            stage_dir=getattr(ctx, "stage_dir", None),
+            models_dir=ctx.models_dir,
             caller_cwd=getattr(ctx, "caller_cwd", Path.cwd()),
         )
 

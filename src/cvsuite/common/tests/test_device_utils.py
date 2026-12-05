@@ -178,7 +178,7 @@ def test_resolve_hf_load_placement_explicit_cuda_preserves_single_device_behavio
     assert placement.memory_budget_source == "none"
 
 
-def test_ensure_hf_caches_loads_token_from_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_ensure_hf_token_loads_token_from_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     workspace = tmp_path / "workspace" / "nested"
     workspace.mkdir(parents=True)
     (tmp_path / "workspace" / ".env").write_text('HF_TOKEN="hf-dotenv-token"\n', encoding="utf-8")
@@ -189,31 +189,13 @@ def test_ensure_hf_caches_loads_token_from_dotenv(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(utils, "_HF_TOKEN_VALIDITY_CACHE", {})
     monkeypatch.setattr(utils, "_hf_api_whoami", lambda token: {"name": "tester", "token": token})
 
-    weights_dir = tmp_path / "weights"
-    utils.ensure_hf_caches(weights_dir)
+    utils.ensure_hf_token()
 
     assert os.environ["HUGGINGFACE_HUB_TOKEN"] == "hf-dotenv-token"
     assert os.environ["HF_TOKEN"] == "hf-dotenv-token"
-    assert os.environ["HF_HOME"] == str(weights_dir / "hf_home")
 
 
-def test_ensure_hf_caches_clears_deprecated_transformers_cache_env(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    monkeypatch.setenv("TRANSFORMERS_CACHE", str(tmp_path / "legacy-transformers"))
-    monkeypatch.setenv("PYTORCH_TRANSFORMERS_CACHE", str(tmp_path / "legacy-pytorch-transformers"))
-    monkeypatch.setenv("PYTORCH_PRETRAINED_BERT_CACHE", str(tmp_path / "legacy-bert"))
-
-    utils.ensure_hf_caches(tmp_path / "weights")
-
-    assert os.environ["HF_HOME"] == str(tmp_path / "weights" / "hf_home")
-    assert "TRANSFORMERS_CACHE" not in os.environ
-    assert "PYTORCH_TRANSFORMERS_CACHE" not in os.environ
-    assert "PYTORCH_PRETRAINED_BERT_CACHE" not in os.environ
-
-
-def test_ensure_hf_caches_warns_for_invalid_dotenv_token(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_ensure_hf_token_warns_for_invalid_dotenv_token(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     workspace = tmp_path / "workspace"
     workspace.mkdir(parents=True)
     (workspace / ".env").write_text("HUGGINGFACE_HUB_TOKEN=hf-invalid\n", encoding="utf-8")
@@ -230,7 +212,7 @@ def test_ensure_hf_caches_warns_for_invalid_dotenv_token(monkeypatch: pytest.Mon
     monkeypatch.setattr(utils, "_hf_api_whoami", lambda token: (_ for _ in ()).throw(_Unauthorized()))
 
     with pytest.warns(RuntimeWarning, match="appear[s]? invalid|appears invalid"):
-        utils.ensure_hf_caches(tmp_path / "weights")
+        utils.ensure_hf_token()
 
     assert "HUGGINGFACE_HUB_TOKEN" not in os.environ
     assert "HF_TOKEN" not in os.environ
@@ -325,107 +307,6 @@ def test_resolve_precision_nf4_requires_cuda(device: torch.device, cuda_availabl
 
     with pytest.raises(RuntimeError, match="requires CUDA"):
         utils.resolve_precision(device, "nf4", allow_nf4=True)
-
-
-def test_materialize_hf_model_source_promotes_staged_repo_into_weights(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    def _fake_snapshot_download(*, repo_id, cache_dir, revision=None, token=None, allow_patterns=None):
-        repo_cache = Path(cache_dir) / f"models--{repo_id.replace('/', '--')}"
-        snapshot_dir = repo_cache / "snapshots" / "rev-1"
-        snapshot_dir.mkdir(parents=True, exist_ok=True)
-        (snapshot_dir / "config.json").write_text("{}", encoding="utf-8")
-        (repo_cache / "refs").mkdir(parents=True, exist_ok=True)
-        (repo_cache / "refs" / "main").write_text("rev-1", encoding="utf-8")
-        (repo_cache / "blobs").mkdir(parents=True, exist_ok=True)
-        return str(snapshot_dir)
-
-    monkeypatch.setitem(sys.modules, "huggingface_hub", SimpleNamespace(snapshot_download=_fake_snapshot_download))
-
-    weights_dir = tmp_path / "weights"
-    stage_dir = tmp_path / "stage"
-    source = utils.materialize_hf_model_source(
-        "Qwen/Qwen3-VL-30B-A3B-Instruct",
-        hub_dir=weights_dir,
-        stage_dir=stage_dir,
-        caller_cwd=tmp_path,
-    )
-
-    repo_cache = weights_dir / "models--Qwen--Qwen3-VL-30B-A3B-Instruct"
-    assert source.local_files_only is True
-    assert source.cache_dir == str(weights_dir)
-    assert source.revision == "rev-1"
-    assert source.repo_cache_dir == repo_cache
-    assert source.snapshot_path == repo_cache / "snapshots" / "rev-1"
-    assert (repo_cache / "snapshots" / "rev-1" / "config.json").exists()
-    assert not any(path.name.startswith("hf-") for path in stage_dir.iterdir())
-    assert not (stage_dir / "models--Qwen--Qwen3-VL-30B-A3B-Instruct").exists()
-
-
-def test_materialize_hf_model_source_reuses_existing_weights_without_redownload(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    repo_cache = tmp_path / "weights" / "models--openbmb--MiniCPM-V-4"
-    snapshot_dir = repo_cache / "snapshots" / "rev-existing"
-    snapshot_dir.mkdir(parents=True, exist_ok=True)
-    (snapshot_dir / "config.json").write_text("{}", encoding="utf-8")
-    (repo_cache / "refs").mkdir(parents=True, exist_ok=True)
-    (repo_cache / "refs" / "main").write_text("rev-existing", encoding="utf-8")
-
-    def _unexpected_snapshot_download(**kwargs):
-        raise AssertionError("snapshot_download should not run when durable weights already exist")
-
-    monkeypatch.setitem(sys.modules, "huggingface_hub", SimpleNamespace(snapshot_download=_unexpected_snapshot_download))
-
-    source = utils.materialize_hf_model_source(
-        "openbmb/MiniCPM-V-4",
-        hub_dir=tmp_path / "weights",
-        stage_dir=tmp_path / "stage",
-        caller_cwd=tmp_path,
-    )
-
-    assert source.local_files_only is True
-    assert source.revision == "rev-existing"
-    assert source.snapshot_path == snapshot_dir
-
-
-def test_materialize_hf_model_source_replaces_old_revision_when_new_one_is_requested(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    repo_cache = tmp_path / "weights" / "models--OpenGVLab--InternVL2_5-1B"
-    old_snapshot = repo_cache / "snapshots" / "old-rev"
-    old_snapshot.mkdir(parents=True, exist_ok=True)
-    (old_snapshot / "config.json").write_text("old", encoding="utf-8")
-    (repo_cache / "refs").mkdir(parents=True, exist_ok=True)
-    (repo_cache / "refs" / "main").write_text("old-rev", encoding="utf-8")
-
-    def _fake_snapshot_download(*, repo_id, cache_dir, revision=None, token=None, allow_patterns=None):
-        repo_cache = Path(cache_dir) / f"models--{repo_id.replace('/', '--')}"
-        snapshot_dir = repo_cache / "snapshots" / str(revision)
-        snapshot_dir.mkdir(parents=True, exist_ok=True)
-        (snapshot_dir / "config.json").write_text("new", encoding="utf-8")
-        (repo_cache / "refs").mkdir(parents=True, exist_ok=True)
-        (repo_cache / "refs" / "main").write_text(str(revision), encoding="utf-8")
-        return str(snapshot_dir)
-
-    monkeypatch.setitem(sys.modules, "huggingface_hub", SimpleNamespace(snapshot_download=_fake_snapshot_download))
-
-    source = utils.materialize_hf_model_source(
-        "OpenGVLab/InternVL2_5-1B",
-        hub_dir=tmp_path / "weights",
-        stage_dir=tmp_path / "stage",
-        caller_cwd=tmp_path,
-        revision="new-rev",
-    )
-
-    assert source.revision == "new-rev"
-    assert not old_snapshot.exists()
-    assert (repo_cache / "snapshots" / "new-rev" / "config.json").exists()
-    assert not any(path.name.startswith("hf-") for path in (tmp_path / "stage").iterdir())
-    assert not ((tmp_path / "stage") / "models--OpenGVLab--InternVL2_5-1B").exists()
 
 
 def test_maybe_autocast_for_module_prefers_loaded_module_dtype(monkeypatch: pytest.MonkeyPatch) -> None:

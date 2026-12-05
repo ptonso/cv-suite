@@ -16,32 +16,32 @@ def attach(parser: argparse.ArgumentParser) -> None:
         choices=list(core.PURGE_PARTS),
         default="all",
         help=(
-            "Remove everything, or only the provider venv, weights, pkgs, or the shared hub. "
-            "Shared hub entries are unlinked; the models in your Hugging Face cache are never deleted."
+            "Remove everything, or only the provider venv, weights, pkgs, or the downloaded models. "
+            "Shared model entries are unlinked; the models in your Hugging Face cache are never deleted."
         ),
     )
     parser.add_argument("--dry-run", action="store_true", help="Show what would be removed without deleting anything.")
     parser.add_argument("-y", "--yes", action="store_true", help="Skip the interactive confirmation prompt.")
 
 
-def _resolve_targets(args: argparse.Namespace) -> tuple[list[core.ProviderCacheInfo], core.HubCacheInfo | None]:
+def _resolve_targets(args: argparse.Namespace) -> tuple[list[core.ProviderCacheInfo], core.ModelCacheInfo | None]:
     if args.all and args.providers:
         raise SystemExit("Pass either --all or one or more PROVIDER arguments, not both.")
     if not args.all and not args.providers:
         raise SystemExit("Pass --all or at least one PROVIDER to purge.")
 
-    # The hub is shared across providers, so there is no provider it can be scoped to.
-    if args.part == "hub":
+    # Models are shared across providers, so there is no provider they can be scoped to.
+    if args.part == "models":
         if args.providers:
-            raise SystemExit("--part hub purges the shared hub; pass --all instead of provider names.")
-        return [], core.describe_hub()
+            raise SystemExit("--part models purges the shared models; pass --all instead of provider names.")
+        return [], core.describe_models()
 
     infos = core.list_provider_caches(None if args.all else args.providers)
     if args.providers:
         missing = core.missing_providers(args.providers, infos)
         if missing:
             raise SystemExit(f"No cache entry found for: {', '.join(missing)}")
-    return infos, core.describe_hub() if args.all else None
+    return infos, core.describe_models() if args.all else None
 
 
 def _print_plan(actions: list[core.PurgeAction], *, dry_run: bool) -> None:
@@ -69,8 +69,8 @@ def _confirm(actions: list[core.PurgeAction]) -> bool:
 
 
 def run(args: argparse.Namespace) -> int:
-    infos, hub = _resolve_targets(args)
-    actions = core.plan_purge(infos, part=args.part, hub=hub)
+    infos, models = _resolve_targets(args)
+    actions = core.plan_purge(infos, part=args.part, models=models)
     _print_plan(actions, dry_run=bool(args.dry_run))
 
     if args.dry_run or not actions:

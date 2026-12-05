@@ -29,6 +29,11 @@ from cvsuite.common.fm.providers.registry import resolve_model_module
 from cvsuite.common.fm.core import runner as runner_module
 
 
+@pytest.fixture(autouse=True)
+def _isolated_cvsuite_home(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setattr("cvsuite.common.fm.core.paths._ENV_AT_IMPORT", {"CVSUITE_HOME": str(tmp_path / "cvsuite")})
+
+
 def test_fm_runner_sets_pythonpath_to_src(monkeypatch, tmp_path: Path) -> None:
     captured = {}
 
@@ -47,7 +52,7 @@ def test_fm_runner_sets_pythonpath_to_src(monkeypatch, tmp_path: Path) -> None:
     pythonpath = env["PYTHONPATH"].split(os.pathsep)
     assert str(runner.src_root) in pythonpath
     assert env["FM_RUNS_ROOT"] == str(get_fm_runs_root())
-    assert env["FM_HUB_DIR"] == str(runner.hub_dir)
+    assert env["FM_MODELS_DIR"] == str(runner.models_dir)
     assert env["FM_STAGE_DIR"] == str(runner.stage_dir)
     assert captured["cmd"] == [
         str(tmp_path / "python"),
@@ -58,6 +63,19 @@ def test_fm_runner_sets_pythonpath_to_src(monkeypatch, tmp_path: Path) -> None:
         "--output",
         str(tmp_path / "out.json"),
     ]
+
+
+def test_fm_runner_points_library_caches_before_the_provider_starts(monkeypatch, tmp_path: Path) -> None:
+    env = {"CVSUITE_HOME": str(tmp_path / "home"), "HF_HUB_CACHE": str(tmp_path / "hf")}
+    monkeypatch.setattr("cvsuite.common.fm.core.paths._ENV_AT_IMPORT", env)
+    runner = FMRunner(RunnerConfig(provider_name="gdino", task="ground"))
+
+    runtime = runner._runtime_env()
+
+    assert runtime["HF_HUB_CACHE"] == runtime["HUGGINGFACE_HUB_CACHE"] == str(tmp_path / "home" / "hub")
+    assert runtime["FM_MODELS_DIR"] == str(tmp_path / "home" / "models")
+    assert runtime["FM_USER_HF_HUB"] == str(tmp_path / "hf")
+    assert runtime["TORCH_HOME"] == str(tmp_path / "home" / "providers" / "gdino" / "weights" / "torch")
 
 
 def test_fm_runner_adds_no_resume_flag(monkeypatch, tmp_path: Path) -> None:

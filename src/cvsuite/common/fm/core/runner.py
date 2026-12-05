@@ -13,8 +13,9 @@ from typing import Any, Dict, Optional
 from cvsuite.common.core import FMRequest
 from cvsuite.common.core import VisionDataset
 from cvsuite.common.fm.core.paths import hub_dir as resolve_hub_dir
+from cvsuite.common.fm.core.paths import models_dir as resolve_models_dir
 from cvsuite.common.fm.core.paths import providers_dir as resolve_providers_dir
-from cvsuite.common.fm.core.paths import cvsuite_home
+from cvsuite.common.fm.core.paths import cvsuite_home, user_hf_hub_dir
 from cvsuite.common.fm.core.sam3_patch import SAM3_DEPRECATED_TIMM_IMPORT, SAM3_TIMM_IMPORT_PATCH_TARGETS
 from cvsuite.common.fm.providers.registry import LOCAL_FAMILY_NAMES, ProviderSpec, resolve_provider_spec
 
@@ -282,6 +283,7 @@ class FMRunner:
         self.setup_dir = self.providers_dir / "setup_venv"
         self.cache_root = get_fm_cache_root()
         self.hub_dir = resolve_hub_dir()
+        self.models_dir = resolve_models_dir()
         self.model_cache = resolve_providers_dir() / cfg.provider_name
         self.venv_dir = self.model_cache / "venv"
         self.weights_dir = cfg.weights_dir or (self.model_cache / "weights")
@@ -320,6 +322,7 @@ class FMRunner:
     def _prepare_cache(self) -> None:
         self.cache_root.mkdir(parents=True, exist_ok=True)
         self.hub_dir.mkdir(parents=True, exist_ok=True)
+        self.models_dir.mkdir(parents=True, exist_ok=True)
         self.model_cache.mkdir(parents=True, exist_ok=True)
         self.weights_dir.mkdir(parents=True, exist_ok=True)
         self.stage_dir.mkdir(parents=True, exist_ok=True)
@@ -480,7 +483,13 @@ class FMRunner:
         python_paths.extend(self._filtered_existing_pythonpath(existing_path))
         env["PYTHONPATH"] = os.pathsep.join(python_paths)
         env["FM_CACHE_DIR"] = str(self.cache_root)
-        env["FM_HUB_DIR"] = str(self.hub_dir)
+        env["FM_MODELS_DIR"] = str(self.models_dir)
+        # Set before the provider starts: huggingface_hub reads these once, at import.
+        env["HF_HUB_CACHE"] = env["HUGGINGFACE_HUB_CACHE"] = str(self.hub_dir)
+        env["TORCH_HOME"] = str(self.weights_dir / "torch")
+        user_hub = user_hf_hub_dir()
+        if user_hub is not None:
+            env["FM_USER_HF_HUB"] = str(user_hub)
         env["FM_MODEL_CACHE"] = str(self.model_cache)
         env["FM_RUNS_ROOT"] = str(get_fm_runs_root())
         env["FM_WEIGHTS_DIR"] = str(self.weights_dir)

@@ -57,16 +57,14 @@ def _load_config(path: Optional[Path]) -> GDINOConfig:
 
 def _setup_model(
     cfg: GDINOConfig,
-    hub_dir: Optional[Path],
-    stage_dir: Optional[Path],
+    models_dir: Path,
     caller_cwd: Path,
     device: torch.device,
     dtype: torch.dtype,
 ) -> Tuple[AutoProcessor, AutoModelForZeroShotObjectDetection]:
     source = utils.materialize_hf_model_source(
         cfg.grounding_model,
-        hub_dir=hub_dir,
-        stage_dir=stage_dir,
+        models_dir=models_dir,
         caller_cwd=caller_cwd,
     )
     processor = AutoProcessor.from_pretrained(source.load_arg, **utils.build_hf_source_kwargs(source))
@@ -93,8 +91,7 @@ class GDINOModel(BaseGroundModel[GDINOOptions, GDINORuntime]):
         autocast_ctx = utils.maybe_autocast(device, precision)
         processor, gdino = _setup_model(
             cfg,
-            ctx.hub_dir,
-            getattr(ctx, "stage_dir", None),
+            ctx.models_dir,
             getattr(ctx, "caller_cwd", Path.cwd()),
             device,
             dtype,

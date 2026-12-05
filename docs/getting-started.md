@@ -16,7 +16,7 @@ cd cv-suite
 pip install -e ".[dev]"
 ```
 
-This installs the `cvsuite` command, the dataset I/O layer, and the pure-Python transforms. It does **not** install PyTorch or any model libraries — those are handled per-provider (see below).
+This installs the `cvsuite` command, the dataset I/O layer, and the pure-Python transforms. PyTorch and the model libraries are installed per provider (see below).
 
 Check it works:
 
@@ -49,7 +49,7 @@ cvsuite label ./my-yolo-dataset sample --count 200 split --val-frac 0.2 to-coco 
 
 `split` assigns the train, val and test splits. Outputs write the splits the records carry, so a converted dataset keeps its own.
 
-`cvsuite prep` is different — it is plain subcommands over folders, with no chaining:
+`cvsuite prep` is plain subcommands over folders, with no chaining:
 
 ```bash
 cvsuite prep process ./raw ./normalized --size 1024 --resize-mode cap-long
@@ -64,16 +64,16 @@ cvsuite label ./folder --from images to-yolo ./out
 cvsuite vlm ./folder --from shards to-json ./out
 ```
 
-If a directory matches more than one structured format, ingest fails rather than guessing — pass `--from` to resolve it.
+If a directory matches more than one structured format, ingest fails. Pass `--from` to resolve it.
 
 ## Foundation-model backends
 
-Transforms that run a model — `label ground`, `label ocr`, `class infer`, `vlm caption` / `ask` / `vqa`, and both `gen` actions — select a **provider** (`clip`, `gsam`, `qwen`, `paddleocr`, `flux`, …).
+Transforms that run a model (`label ground`, `label ocr`, `class infer`, `vlm caption` / `ask` / `vqa`, and both `gen` actions) select a **provider** such as `clip`, `gsam`, `qwen`, `paddleocr` or `flux`.
 
 cvsuite keeps these out of your main environment. The first time you use a local provider:
 
 1. cvsuite runs the provider's setup script (`src/cvsuite/common/fm/providers/setup_venv/<provider>.sh`).
-2. That builds a dedicated virtualenv under `$CVSUITE_HOME/providers/<provider>/` and fetches weights into `$CVSUITE_HOME/hub/`.
+2. That builds a dedicated virtualenv under `$CVSUITE_HOME/providers/<provider>/` and fetches weights into `$CVSUITE_HOME/models/<org>/<name>/`.
 3. The model runs in a subprocess against that venv; results are merged back into your dataset.
 
 Subsequent runs reuse the venv and weights. API-backed providers (e.g. `openrouter`) skip the venv and just need an API key in the environment or a nearby `.env` file.
@@ -87,33 +87,46 @@ cvsuite common cache-path
 ```
 
 ```
-cache root:    ~/.cache/cvsuite        (set CVSUITE_HOME to move it)
+cache root:    ~/.cache/cvsuite   (set CVSUITE_HOME to move it)
+models:        ~/.cache/cvsuite/models
 hub:           ~/.cache/cvsuite/hub
 providers:     ~/.cache/cvsuite/providers
-hf cache:      ~/.cache/huggingface/hub (reused by symlink when it already has a model)
+hf cache:      ~/.cache/huggingface/hub   (reused by symlink when it already has a model)
 ```
 
-Provider virtualenvs and model weights are large — tens of gigabytes each for the diffusion and VLM providers. Point `CVSUITE_HOME` at a disk with room:
+Provider virtualenvs and model weights are large: tens of gigabytes each for the diffusion and VLM providers. Point `CVSUITE_HOME` at a disk with room:
 
 ```bash
 export CVSUITE_HOME=/mnt/big/cvsuite
 ```
 
-`CVSUITE_HOME` is read from the environment or from a `.env` file in your project (or any parent directory), the same way Hugging Face tokens are. If it is unset, cvsuite follows `XDG_CACHE_HOME` and otherwise uses `~/.cache/cvsuite`. To keep weights on a separate disk from the venvs, set `CVSUITE_HUB_DIR` as well.
+`CVSUITE_HOME` is read from the environment or from a `.env` file in your project (or any parent directory), the same way Hugging Face tokens are. If it is unset, cvsuite follows `XDG_CACHE_HOME` and otherwise uses `~/.cache/cvsuite`. To keep weights on a separate disk from the venvs, set `CVSUITE_MODELS_DIR` as well. `cache-purge` only deletes inside `CVSUITE_HOME`.
+
+Each model is an ordinary folder you can open or copy:
+
+```
+models/IDEA-Research/grounding-dino-base/
+├── config.json
+├── model.safetensors
+└── ...
+```
+
+`hub/` holds only what third-party libraries download on their own, in the Hugging Face layout.
 
 ### Reusing models you already have
 
-If a model is already in your Hugging Face cache — because you pulled it for another project — cvsuite **symlinks** it instead of downloading it again. Nothing is copied, and cvsuite never writes into your Hugging Face cache: if your copy is incomplete or pinned to a different revision, cvsuite fetches its own private copy instead.
+If a model is already complete in your Hugging Face cache, because you pulled it for another project, cvsuite **symlinks** it. Nothing is copied or written into your Hugging Face cache. If your copy is partial or at a different revision, cvsuite downloads its own. An interrupted download resumes on the next run.
 
-`cache-list` marks which is which:
+`cache-list` marks each model as `owned`, `shared` or `partial`:
 
 ```
-hub repos: 2 (1 shared)
-  shared  models--facebook--sam3 -> ~/.cache/huggingface/hub/models--facebook--sam3
-  owned   models--laion--CLIP-ViT-H-14-laion2B-s32B-b79K  3.9 GB
+models: 2 (1 shared)
+  shared  facebook/sam3 -> ~/.cache/huggingface/hub/models--facebook--sam3/snapshots/<sha>
+  owned   IDEA-Research/grounding-dino-base  1.7 GB
+  owned total: 1.7 GB
 ```
 
-cvsuite finds your cache through the usual variables — `HF_HUB_CACHE`, then `HUGGINGFACE_HUB_CACHE`, then `$HF_HOME/hub`, then `~/.cache/huggingface/hub`.
+cvsuite finds your cache through the usual variables: `HF_HUB_CACHE`, then `HUGGINGFACE_HUB_CACHE`, then `$HF_HOME/hub`, then `~/.cache/huggingface/hub`.
 
 ### Managing the cache
 
@@ -122,12 +135,12 @@ cvsuite common cache-list                          # what is installed, and how 
 cvsuite common cache-list --json
 cvsuite common cache-purge clip                    # one provider's venv + weights
 cvsuite common cache-purge --all --part venv --dry-run
-cvsuite common cache-purge --all --part hub        # weights only, keep the venvs
+cvsuite common cache-purge --all --part models     # models and hub only, keep the venvs
 ```
 
 `cache-purge` asks for confirmation unless you pass `--yes`, and `--dry-run` shows the plan without touching anything.
 
-Purging a **shared** model only removes cvsuite's symlink — the model stays in your Hugging Face cache for whatever else uses it.
+Purging a **shared** model only removes cvsuite's symlink. The model stays in your Hugging Face cache.
 
 ## Stats sidecars
 
@@ -139,5 +152,5 @@ cvsuite class ./images infer --provider clip --prompt "good,bad" to-class-dir ./
 
 ## Next
 
-- [Cookbook](cookbook.md) — recipes for each branch.
-- [`specs/`](../specs/) — exact behavior, flags, and guardrails.
+- [Cookbook](cookbook.md): recipes for each branch.
+- [`specs/`](../specs/): exact behavior, flags, and guardrails.

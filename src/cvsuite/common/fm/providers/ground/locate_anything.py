@@ -236,10 +236,10 @@ class LocateAnythingModel(BaseGroundModel[LocateAnythingOptions, LocateAnythingR
         model_id = _resolve_model_id(cfg)
         source = utils.materialize_hf_model_source(
             model_id,
-            hub_dir=ctx.hub_dir,
-            stage_dir=getattr(ctx, "stage_dir", None),
+            models_dir=ctx.models_dir,
             caller_cwd=getattr(ctx, "caller_cwd", Path.cwd()),
             revision=cfg.revision,
+            share=False,  # remote code is patched in place
         )
         _patch_locate_anything_remote_code(source, getattr(ctx, "stage_dir", None))
         device = utils.select_device(ctx.request.device, cfg.force_cpu)

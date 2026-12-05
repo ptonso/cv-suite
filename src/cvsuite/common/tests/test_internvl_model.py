@@ -21,6 +21,7 @@ except ModuleNotFoundError as exc:
 
 from cvsuite.common.core import FMRequest, ImageRecord, Record, VQA
 from cvsuite.common.core import VisionDataset
+from cvsuite.common.tests.seed import seed_model_dir
 
 
 def test_internvl_load_runtime_disables_flash_attn_when_unavailable(
@@ -32,11 +33,9 @@ def test_internvl_load_runtime_disables_flash_attn_when_unavailable(
         config_path=None,
         options=InternVLOptions(),
         weights_dir=tmp_path / "weights",
-        hub_dir=tmp_path / "hub",
+        models_dir=tmp_path / "models",
     )
-    ref_dir = ctx.weights_dir / "models--OpenGVLab--InternVL2_5-1B" / "refs"
-    ref_dir.mkdir(parents=True, exist_ok=True)
-    (ref_dir / "main").write_text("test-revision", encoding="utf-8")
+    model_path = seed_model_dir(ctx.models_dir, "OpenGVLab/InternVL2_5-1B")
     captured: dict[str, object] = {}
 
     class _Model:
@@ -52,7 +51,7 @@ def test_internvl_load_runtime_disables_flash_attn_when_unavailable(
 
         def to(self, *, device, dtype):
             self.to_calls.append({"device": device, "dtype": dtype})
-            self._param = torch.nn.Parameter(self._param.to(device=device, dtype=dtype))
+            self._param = torch.nn.Parameter(self._param.to(dtype=dtype))
             return self
 
     monkeypatch.setattr(internvl_module.utils, "select_device", lambda pref: torch.device("cuda"))
@@ -73,7 +72,7 @@ def test_internvl_load_runtime_disables_flash_attn_when_unavailable(
     monkeypatch.setattr(
         internvl_module,
         "_patch_remote_internvl_encoder",
-        lambda model_id, revision: captured.setdefault("patch_args", (model_id, revision)),
+        lambda path: captured.setdefault("patch_path", path),
     )
 
     def _fake_model_from_pretrained(*args, **kwargs):
@@ -88,13 +87,14 @@ def test_internvl_load_runtime_disables_flash_attn_when_unavailable(
 
     assert captured["dtype"] == torch.bfloat16
     assert captured["low_cpu_mem_usage"] is False
-    assert "device_map" not in captured
+    assert captured["device_map"] == {"": "cuda"}
     assert captured["use_flash_attn"] is False
-    assert captured["revision"] == "test-revision"
-    assert captured["patch_args"] == ("OpenGVLab/InternVL2_5-1B", "test-revision")
-    assert captured["tokenizer_kwargs"]["revision"] == "test-revision"
+    assert "revision" not in captured
+    assert runtime.revision == "test-revision"
+    assert captured["patch_path"] == model_path
+    assert captured["tokenizer_kwargs"]["local_files_only"] is True
     assert captured["model"].to_calls == [{"device": torch.device("cuda"), "dtype": torch.bfloat16}]
-    assert runtime.vision_input_device == torch.device("cuda")
+    assert runtime.vision_input_device == runtime.model_device
     assert runtime.vision_input_dtype == torch.bfloat16
 
 
@@ -107,11 +107,9 @@ def test_internvl_load_runtime_nf4_cuda_skips_post_load_cast(
         config_path=None,
         options=InternVLOptions(),
         weights_dir=tmp_path / "weights",
-        hub_dir=tmp_path / "hub",
+        models_dir=tmp_path / "models",
     )
-    ref_dir = ctx.weights_dir / "models--OpenGVLab--InternVL2_5-1B" / "refs"
-    ref_dir.mkdir(parents=True, exist_ok=True)
-    (ref_dir / "main").write_text("test-revision", encoding="utf-8")
+    model_path = seed_model_dir(ctx.models_dir, "OpenGVLab/InternVL2_5-1B")
     captured: dict[str, object] = {}
 
     class _Model:
@@ -138,7 +136,7 @@ def test_internvl_load_runtime_nf4_cuda_skips_post_load_cast(
     monkeypatch.setattr(
         internvl_module,
         "_patch_remote_internvl_encoder",
-        lambda model_id, revision: captured.setdefault("patch_args", (model_id, revision)),
+        lambda path: captured.setdefault("patch_path", path),
     )
     monkeypatch.setattr(internvl_module.AutoTokenizer, "from_pretrained", lambda *args, **kwargs: object())
 
@@ -162,7 +160,7 @@ def test_internvl_load_runtime_nf4_cuda_skips_post_load_cast(
 
     runtime = InternVLModel().load_runtime(dataset, ctx)
 
-    assert captured["patch_args"] == ("OpenGVLab/InternVL2_5-1B", "test-revision")
+    assert captured["patch_path"] == model_path
     assert "quantization_config" in captured
     assert captured["device_map"] == {"": "cuda"}
     assert "dtype" not in captured
@@ -176,7 +174,7 @@ def test_internvl_load_runtime_with_gpu_cap_forwards_auto_offload_kwargs(
     dataset = VisionDataset(
         records=[],
         fm_request=FMRequest(
-            model="internvl",
+            provider="internvl",
             task="vlm",
             device="auto",
             precision="fp16",
@@ -188,11 +186,9 @@ def test_internvl_load_runtime_with_gpu_cap_forwards_auto_offload_kwargs(
         config_path=None,
         options=InternVLOptions(),
         weights_dir=tmp_path / "weights",
-        hub_dir=tmp_path / "hub",
+        models_dir=tmp_path / "models",
     )
-    ref_dir = ctx.weights_dir / "models--OpenGVLab--InternVL2_5-1B" / "refs"
-    ref_dir.mkdir(parents=True, exist_ok=True)
-    (ref_dir / "main").write_text("test-revision", encoding="utf-8")
+    model_path = seed_model_dir(ctx.models_dir, "OpenGVLab/InternVL2_5-1B")
     captured: dict[str, object] = {}
 
     class _Model:
@@ -208,7 +204,7 @@ def test_internvl_load_runtime_with_gpu_cap_forwards_auto_offload_kwargs(
 
         def to(self, *, device, dtype):
             self.to_calls.append({"device": device, "dtype": dtype})
-            self._param = torch.nn.Parameter(self._param.to(device=device, dtype=dtype))
+            self._param = torch.nn.Parameter(self._param.to(dtype=dtype))
             return self
 
     monkeypatch.setattr(internvl_module.utils, "select_device", lambda pref: torch.device("cuda"))
@@ -225,7 +221,7 @@ def test_internvl_load_runtime_with_gpu_cap_forwards_auto_offload_kwargs(
     monkeypatch.setattr(
         internvl_module,
         "_patch_remote_internvl_encoder",
-        lambda model_id, revision: captured.setdefault("patch_args", (model_id, revision)),
+        lambda path: captured.setdefault("patch_path", path),
     )
     monkeypatch.setattr(internvl_module.AutoTokenizer, "from_pretrained", lambda *args, **kwargs: object())
 
@@ -260,11 +256,9 @@ def test_internvl_load_runtime_with_auto_infers_offload_kwargs(
         config_path=None,
         options=InternVLOptions(),
         weights_dir=tmp_path / "weights",
-        hub_dir=tmp_path / "hub",
+        models_dir=tmp_path / "models",
     )
-    ref_dir = ctx.weights_dir / "models--OpenGVLab--InternVL2_5-1B" / "refs"
-    ref_dir.mkdir(parents=True, exist_ok=True)
-    (ref_dir / "main").write_text("test-revision", encoding="utf-8")
+    model_path = seed_model_dir(ctx.models_dir, "OpenGVLab/InternVL2_5-1B")
     captured: dict[str, object] = {}
 
     class _Model:
@@ -280,7 +274,7 @@ def test_internvl_load_runtime_with_auto_infers_offload_kwargs(
 
         def to(self, *, device, dtype):
             self.to_calls.append({"device": device, "dtype": dtype})
-            self._param = torch.nn.Parameter(self._param.to(device=device, dtype=dtype))
+            self._param = torch.nn.Parameter(self._param.to(dtype=dtype))
             return self
 
     monkeypatch.setattr(internvl_module.utils, "select_device", lambda pref: torch.device("cuda"))
@@ -299,7 +293,7 @@ def test_internvl_load_runtime_with_auto_infers_offload_kwargs(
     monkeypatch.setattr(
         internvl_module,
         "_patch_remote_internvl_encoder",
-        lambda model_id, revision: captured.setdefault("patch_args", (model_id, revision)),
+        lambda path: captured.setdefault("patch_path", path),
     )
     monkeypatch.setattr(internvl_module.AutoTokenizer, "from_pretrained", lambda *args, **kwargs: object())
 
@@ -323,6 +317,10 @@ def test_internvl_load_runtime_with_auto_infers_offload_kwargs(
 
 
 def test_force_cpu_linspace_when_default_is_meta() -> None:
+    # torch caches its device constructors on first use; fill that cache before patching.
+    with torch.device("meta"):
+        torch.empty(1)
+
     with internvl_module._force_cpu_linspace_when_default_is_meta():
         with torch.device("meta"):
             values = torch.linspace(0, 0.3, 4)
@@ -359,6 +357,16 @@ def test_filtered_line_stream_suppresses_only_exact_lines() -> None:
     assert target.getvalue() == "hello\nworld"
 
 
+def _patch_remote_modules(monkeypatch: pytest.MonkeyPatch, model_path: Path, chat_module, vit_module) -> None:
+    (model_path / "modeling_internvl_chat.py").touch()
+    chat_module.InternVisionModel = type("InternVisionModel", (), {"__module__": "fake_internvl_vit"})
+    loaded_cls = type("InternVLChatModel", (), {"__module__": "fake_internvl_chat"})
+    monkeypatch.setitem(sys.modules, "fake_internvl_chat", chat_module)
+    monkeypatch.setitem(sys.modules, "fake_internvl_vit", vit_module)
+    monkeypatch.setattr(internvl_module, "get_class_from_dynamic_module", lambda reference, path: loaded_cls)
+    internvl_module._patch_remote_internvl_encoder(model_path)
+
+
 def test_patch_remote_internvl_encoder_handles_meta_init(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     class _FakeEncoderLayer(torch.nn.Module):
         def __init__(self, _config, drop_path_rate: float) -> None:
@@ -376,18 +384,13 @@ def test_patch_remote_internvl_encoder_handles_meta_init(monkeypatch: pytest.Mon
         InternVisionEncoder=_FakeEncoder,
         InternVisionEncoderLayer=_FakeEncoderLayer,
     )
-    monkeypatch.setattr(internvl_module, "HF_MODULES_CACHE", str(tmp_path / "hf-modules"))
-    monkeypatch.setattr(internvl_module, "init_hf_modules", lambda: None)
-    monkeypatch.setattr(internvl_module.importlib, "import_module", lambda name: fake_module)
-    (tmp_path / "hf-modules").mkdir(parents=True, exist_ok=True)
-
     cfg = SimpleNamespace(drop_path_rate=0.3, num_hidden_layers=4)
 
     with pytest.raises(RuntimeError, match="meta tensors"):
         with torch.device("meta"):
             fake_module.InternVisionEncoder(cfg)
 
-    internvl_module._patch_remote_internvl_encoder("OpenGVLab/InternVL2_5-4B", "test-revision")
+    _patch_remote_modules(monkeypatch, tmp_path, fake_module, fake_module)
 
     with torch.device("meta"):
         encoder = fake_module.InternVisionEncoder(cfg)
@@ -436,16 +439,11 @@ def test_patch_remote_internvl_attention_uses_sdpa(monkeypatch: pytest.MonkeyPat
         InternVisionEncoderLayer=_FakeEncoderLayer,
         InternAttention=_FakeAttention,
     )
-    monkeypatch.setattr(internvl_module, "HF_MODULES_CACHE", str(tmp_path / "hf-modules"))
-    monkeypatch.setattr(internvl_module, "init_hf_modules", lambda: None)
-    monkeypatch.setattr(internvl_module.importlib, "import_module", lambda name: fake_module)
-    (tmp_path / "hf-modules").mkdir(parents=True, exist_ok=True)
-
     attention = _FakeAttention().eval()
     x = torch.randn(2, 4, 8)
     expected = _FakeAttention._naive_attn(attention, x)
 
-    internvl_module._patch_remote_internvl_encoder("OpenGVLab/InternVL2_5-4B", "test-revision")
+    _patch_remote_modules(monkeypatch, tmp_path, fake_module, fake_module)
 
     actual = attention._naive_attn(x)
 
@@ -530,16 +528,7 @@ def test_patch_remote_internvl_chat_routes_text_to_language_device(monkeypatch: 
         get_conv_template=lambda _name: _Template(),
     )
 
-    monkeypatch.setattr(internvl_module, "HF_MODULES_CACHE", str(tmp_path / "hf-modules"))
-    monkeypatch.setattr(internvl_module, "init_hf_modules", lambda: None)
-    monkeypatch.setattr(
-        internvl_module.importlib,
-        "import_module",
-        lambda name: chat_module if name.endswith("modeling_internvl_chat") else vit_module,
-    )
-    (tmp_path / "hf-modules").mkdir(parents=True, exist_ok=True)
-
-    internvl_module._patch_remote_internvl_encoder("OpenGVLab/InternVL2_5-4B", "test-revision")
+    _patch_remote_modules(monkeypatch, tmp_path, chat_module, vit_module)
 
     model = chat_module.InternVLChatModel()
     tokenizer = _Tokenizer()

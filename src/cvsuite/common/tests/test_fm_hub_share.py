@@ -1,4 +1,4 @@
-"""Sharing the user's Hugging Face cache instead of re-downloading into cvsuite's hub."""
+"""Resolving a model repo into `models/<org>/<name>`: sharing, downloading and resuming."""
 
 from __future__ import annotations
 
@@ -11,213 +11,200 @@ import pytest
 
 from cvsuite.common.fm.core import paths, utils
 
-
-def _snapshot_env(monkeypatch, home: Path, hf_hub: Path) -> None:
-    monkeypatch.setattr(paths, "_ENV_AT_IMPORT", {"CVSUITE_HOME": str(home), "HF_HUB_CACHE": str(hf_hub)})
+REPO_FILES = ("config.json", "model.safetensors")
 
 
-def _seed_repo(hub: Path, model_id: str, revision: str = "rev-1", files: tuple[str, ...] = ("config.json",)) -> Path:
-    repo_dir = hub / f"models--{model_id.replace('/', '--')}"
-    snapshot = repo_dir / "snapshots" / revision
-    snapshot.mkdir(parents=True, exist_ok=True)
+class _FakeHub:
+    def __init__(self, files: tuple[str, ...] = REPO_FILES, sha: str = "rev-new") -> None:
+        self.files = files
+        self.sha = sha
+        self.downloads: list[str] = []
+        self.fail_after: int | None = None
+        self.drop: tuple[str, ...] = ()
+
+    def model_info(self, model_id, revision=None, token=None):
+        return SimpleNamespace(sha=self.sha, siblings=[SimpleNamespace(rfilename=name) for name in self.files])
+
+    def snapshot_download(self, *, repo_id, local_dir, revision, token, allow_patterns):
+        self.downloads.append(repo_id)
+        wanted = [name for name in self.files if allow_patterns is None or name in allow_patterns]
+        for count, name in enumerate(name for name in wanted if name not in self.drop):
+            if count == self.fail_after:
+                raise ConnectionError("connection reset")
+            path = Path(local_dir) / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(revision, encoding="utf-8")
+        return local_dir
+
+
+@pytest.fixture
+def hub(monkeypatch) -> _FakeHub:
+    fake = _FakeHub()
+    monkeypatch.setitem(
+        sys.modules,
+        "huggingface_hub",
+        SimpleNamespace(HfApi=lambda: fake, snapshot_download=fake.snapshot_download),
+    )
+    monkeypatch.setattr(utils, "ensure_hf_token", lambda: None)
+    return fake
+
+
+@pytest.fixture
+def home(monkeypatch, tmp_path: Path) -> Path:
+    env = {"CVSUITE_HOME": str(tmp_path / "cvsuite"), "HF_HUB_CACHE": str(tmp_path / "hf")}
+    monkeypatch.setattr(paths, "_ENV_AT_IMPORT", env)
+    return tmp_path / "cvsuite"
+
+
+def _seed_user_repo(tmp_path: Path, model_id: str, files: tuple[str, ...] = REPO_FILES) -> Path:
+    repo_dir = tmp_path / "hf" / f"models--{model_id.replace('/', '--')}"
+    snapshot = repo_dir / "snapshots" / "rev-1"
+    snapshot.mkdir(parents=True)
     for name in files:
-        (snapshot / name).write_text("{}", encoding="utf-8")
-    (repo_dir / "refs").mkdir(parents=True, exist_ok=True)
-    (repo_dir / "refs" / "main").write_text(revision, encoding="utf-8")
-    (repo_dir / "blobs").mkdir(parents=True, exist_ok=True)
-    return repo_dir
+        (snapshot / name).write_text("user", encoding="utf-8")
+    (repo_dir / "refs").mkdir()
+    (repo_dir / "refs" / "main").write_text("rev-1", encoding="utf-8")
+    return snapshot
 
 
-def _forbid_download(monkeypatch) -> None:
-    def _boom(**kwargs):
-        raise AssertionError("snapshot_download must not run when a usable share exists")
-
-    monkeypatch.setitem(sys.modules, "huggingface_hub", SimpleNamespace(snapshot_download=_boom))
+def _resolve(home: Path, model_id: str = "facebook/sam3", **kwargs) -> utils.HFModelSource:
+    return utils.materialize_hf_model_source(model_id, models_dir=home / "models", **kwargs)
 
 
-def _fake_download(monkeypatch, calls: list[str], revision: str = "rev-new") -> None:
-    def _download(*, repo_id: str, cache_dir: str, revision: str | None = None, token=None, allow_patterns=None):
-        calls.append(repo_id)
-        repo_dir = _seed_repo(Path(cache_dir), repo_id, revision or "rev-new")
-        return str(repo_dir / "snapshots" / (revision or "rev-new"))
+def test_complete_user_snapshot_is_symlinked(hub: _FakeHub, home: Path, tmp_path: Path) -> None:
+    snapshot = _seed_user_repo(tmp_path, "facebook/sam3")
 
-    monkeypatch.setitem(sys.modules, "huggingface_hub", SimpleNamespace(snapshot_download=_download))
+    source = _resolve(home)
 
-
-def test_existing_hf_model_is_symlinked_not_redownloaded(monkeypatch, tmp_path: Path) -> None:
-    home, hf_hub = tmp_path / "cvsuite", tmp_path / "hf"
-    target = _seed_repo(hf_hub, "facebook/sam3")
-    _snapshot_env(monkeypatch, home, hf_hub)
-    _forbid_download(monkeypatch)
-
-    source = utils.materialize_hf_model_source(
-        "facebook/sam3",
-        hub_dir=home / "hub",
-        stage_dir=home / "providers" / "sam3" / "stage",
-        caller_cwd=tmp_path,
-    )
-
-    link = home / "hub" / "models--facebook--sam3"
-    assert link.is_symlink()
-    assert link.resolve() == target.resolve()
-    assert source.local_files_only is True
+    link = home / "models" / "facebook" / "sam3"
+    assert link.is_symlink() and link.resolve() == snapshot.resolve()
+    assert source.load_arg == str(link)
     assert source.revision == "rev-1"
-    assert source.snapshot_path is not None
-    assert (source.snapshot_path / "config.json").exists()
+    assert source.local_files_only is True
+    assert hub.downloads == []
 
 
-def test_partial_share_falls_back_to_a_private_copy(monkeypatch, tmp_path: Path) -> None:
-    """The user has the repo but not the file we need, so we must not link to it."""
+def test_download_lands_as_real_files_and_is_reused(hub: _FakeHub, home: Path) -> None:
+    first = _resolve(home)
+    second = _resolve(home)
 
-    home, hf_hub = tmp_path / "cvsuite", tmp_path / "hf"
-    _seed_repo(hf_hub, "facebook/sam2.1-hiera-small", files=("config.json",))
-    _snapshot_env(monkeypatch, home, hf_hub)
-    calls: list[str] = []
-    _fake_download(monkeypatch, calls)
-
-    source = utils.materialize_hf_model_source(
-        "facebook/sam2.1-hiera-small",
-        hub_dir=home / "hub",
-        stage_dir=home / "providers" / "gsam" / "stage",
-        caller_cwd=tmp_path,
-        allow_patterns=["sam2.1_hiera_small.pt"],
-    )
-
-    repo_cache = home / "hub" / "models--facebook--sam2.1-hiera-small"
-    assert calls == ["facebook/sam2.1-hiera-small"]
-    assert repo_cache.is_dir() and not repo_cache.is_symlink()
-    assert source.repo_cache_dir == repo_cache
+    target = home / "models" / "facebook" / "sam3"
+    assert first == second
+    assert first.snapshot_path == target
+    assert first.revision == "rev-new"
+    assert (target / "model.safetensors").is_file() and not (target / "model.safetensors").is_symlink()
+    assert hub.downloads == ["facebook/sam3"]
 
 
-def test_broken_share_is_unlinked_and_refetched(monkeypatch, tmp_path: Path) -> None:
-    home, hf_hub = tmp_path / "cvsuite", tmp_path / "hf"
-    target = _seed_repo(hf_hub, "facebook/sam3")
-    _snapshot_env(monkeypatch, home, hf_hub)
-    (home / "hub").mkdir(parents=True)
-    link = home / "hub" / "models--facebook--sam3"
-    link.symlink_to(target, target_is_directory=True)
+@pytest.mark.parametrize("damage", ["config-only", "dangling-weight", "missing-shard"])
+def test_incomplete_user_snapshot_is_not_shared(hub: _FakeHub, home: Path, tmp_path: Path, damage: str) -> None:
+    snapshot = _seed_user_repo(tmp_path, "facebook/sam3", files=("config.json",))
+    if damage == "dangling-weight":
+        (snapshot / "model.safetensors").symlink_to(tmp_path / "gone")
+    if damage == "missing-shard":
+        (snapshot / "model-1.safetensors").write_text("user", encoding="utf-8")
+        (snapshot / "model.safetensors.index.json").write_text(
+            '{"weight_map": {"a": "model-1.safetensors", "b": "model-2.safetensors"}}', encoding="utf-8"
+        )
 
-    shutil.rmtree(target)
-    calls: list[str] = []
-    _fake_download(monkeypatch, calls)
+    source = _resolve(home)
 
-    source = utils.materialize_hf_model_source(
-        "facebook/sam3",
-        hub_dir=home / "hub",
-        stage_dir=home / "providers" / "sam3" / "stage",
-        caller_cwd=tmp_path,
-    )
-
-    assert calls == ["facebook/sam3"]
-    assert not link.is_symlink()
-    assert link.is_dir()
-    assert source.snapshot_path is not None and source.snapshot_path.exists()
+    assert hub.downloads == ["facebook/sam3"]
+    assert not source.snapshot_path.is_symlink()
 
 
-def test_promotion_unlinks_a_share_instead_of_deleting_through_it(monkeypatch, tmp_path: Path) -> None:
-    """Guards the promotion step: rmtree through a symlink would wipe the user's models.
+def test_user_snapshot_missing_a_required_file_is_not_shared(hub: _FakeHub, home: Path, tmp_path: Path) -> None:
+    _seed_user_repo(tmp_path, "facebook/sam3", files=("config.json",))
+    hub.files = ("config.json", "sam.pt")
 
-    drop_stale_share is stubbed out to simulate a share going stale between the probe and
-    the promotion -- the only window in which repo_cache can still be a symlink here.
-    """
+    source = _resolve(home, allow_patterns=["sam.pt"])
 
-    home, hf_hub = tmp_path / "cvsuite", tmp_path / "hf"
-    target = _seed_repo(hf_hub, "facebook/sam3")
-    _snapshot_env(monkeypatch, home, hf_hub)
-    (home / "hub").mkdir(parents=True)
-    link = home / "hub" / "models--facebook--sam3"
-    link.symlink_to(target, target_is_directory=True)
-
-    monkeypatch.setattr(utils, "drop_stale_share", lambda *a, **k: False)
-    monkeypatch.setattr(utils, "resolve_cached_hf_snapshot", lambda *a, **k: (None, None))
-    calls: list[str] = []
-    _fake_download(monkeypatch, calls)
-
-    utils.materialize_hf_model_source(
-        "facebook/sam3",
-        hub_dir=home / "hub",
-        stage_dir=home / "providers" / "sam3" / "stage",
-        caller_cwd=tmp_path,
-    )
-
-    assert calls == ["facebook/sam3"]
-    assert not link.is_symlink()
-    # The user's Hugging Face cache survived intact.
-    assert (target / "snapshots" / "rev-1" / "config.json").exists()
-    assert (target / "refs" / "main").read_text(encoding="utf-8") == "rev-1"
+    assert hub.downloads == ["facebook/sam3"]
+    assert (source.snapshot_path / "sam.pt").is_file()
 
 
-def test_no_share_when_hf_cache_is_empty(monkeypatch, tmp_path: Path) -> None:
-    home, hf_hub = tmp_path / "cvsuite", tmp_path / "hf"
-    hf_hub.mkdir()
-    _snapshot_env(monkeypatch, home, hf_hub)
-    calls: list[str] = []
-    _fake_download(monkeypatch, calls)
+def test_broken_share_is_unlinked_and_refetched(hub: _FakeHub, home: Path, tmp_path: Path) -> None:
+    snapshot = _seed_user_repo(tmp_path, "facebook/sam3")
+    _resolve(home)
+    shutil.rmtree(snapshot)
 
-    utils.materialize_hf_model_source(
-        "laion/CLIP-ViT-H-14",
-        hub_dir=home / "hub",
-        stage_dir=home / "providers" / "clip" / "stage",
-        caller_cwd=tmp_path,
-    )
+    source = _resolve(home)
 
-    repo_cache = home / "hub" / "models--laion--CLIP-ViT-H-14"
-    assert calls == ["laion/CLIP-ViT-H-14"]
-    assert repo_cache.is_dir() and not repo_cache.is_symlink()
+    assert hub.downloads == ["facebook/sam3"]
+    assert source.snapshot_path.is_dir() and not source.snapshot_path.is_symlink()
 
 
-def test_staging_dir_is_left_clean_after_a_download(monkeypatch, tmp_path: Path) -> None:
-    """Containment: nothing a download pulls in transitively may survive in the cache."""
+def test_share_disabled_replaces_the_link_without_writing_through_it(
+    hub: _FakeHub, home: Path, tmp_path: Path
+) -> None:
+    snapshot = _seed_user_repo(tmp_path, "facebook/sam3")
+    _resolve(home)
 
-    home, hf_hub = tmp_path / "cvsuite", tmp_path / "hf"
-    hf_hub.mkdir()
-    _snapshot_env(monkeypatch, home, hf_hub)
-    stage_dir = home / "providers" / "clip" / "stage"
-    _fake_download(monkeypatch, [])
+    source = _resolve(home, share=False)
 
-    utils.materialize_hf_model_source(
-        "laion/CLIP-ViT-H-14",
-        hub_dir=home / "hub",
-        stage_dir=stage_dir,
-        caller_cwd=tmp_path,
-    )
-
-    assert not any(path.name.startswith("hf-") for path in stage_dir.iterdir())
-    assert not (stage_dir / "models--laion--CLIP-ViT-H-14").exists()
+    assert not source.snapshot_path.is_symlink()
+    assert (source.snapshot_path / "model.safetensors").read_text(encoding="utf-8") == "rev-new"
+    assert (snapshot / "model.safetensors").read_text(encoding="utf-8") == "user"
 
 
-def test_hf_hub_cache_env_points_at_the_shared_hub_after_materializing(monkeypatch, tmp_path: Path) -> None:
-    """Transitive fetches should land in the shared hub, not a per-provider stage dir."""
+def test_interrupted_download_resumes_in_place(hub: _FakeHub, home: Path) -> None:
+    hub.fail_after = 1
+    with pytest.raises(ConnectionError):
+        _resolve(home)
+    target = home / "models" / "facebook" / "sam3"
+    assert (target / "config.json").is_file()
+    assert paths.read_model_marker(target) is None
 
-    home, hf_hub = tmp_path / "cvsuite", tmp_path / "hf"
-    _seed_repo(hf_hub, "facebook/sam3")
-    _snapshot_env(monkeypatch, home, hf_hub)
-    _forbid_download(monkeypatch)
-    monkeypatch.delenv("HF_HUB_CACHE", raising=False)
+    hub.fail_after = None
+    _resolve(home)
 
-    utils.materialize_hf_model_source(
-        "facebook/sam3",
-        hub_dir=home / "hub",
-        stage_dir=home / "providers" / "sam3" / "stage",
-        caller_cwd=tmp_path,
-    )
-
-    import os
-
-    assert os.environ["HF_HUB_CACHE"] == str(home / "hub")
-    assert os.environ["HUGGINGFACE_HUB_CACHE"] == str(home / "hub")
+    assert hub.downloads == ["facebook/sam3"] * 2
+    assert paths.read_model_marker(target)["full"] is True
 
 
-@pytest.mark.parametrize("model_id", ["local-only-name", ""])
-def test_non_repo_model_ids_skip_the_hub_entirely(monkeypatch, tmp_path: Path, model_id: str) -> None:
-    home, hf_hub = tmp_path / "cvsuite", tmp_path / "hf"
-    _snapshot_env(monkeypatch, home, hf_hub)
-    _forbid_download(monkeypatch)
+def test_silently_partial_download_fails(hub: _FakeHub, home: Path) -> None:
+    hub.drop = ("model.safetensors",)
 
-    source = utils.materialize_hf_model_source(
-        model_id,
-        hub_dir=home / "hub",
-        stage_dir=home / "providers" / "x" / "stage",
-        caller_cwd=tmp_path,
-    )
-    assert source.repo_cache_dir is None
+    with pytest.raises(RuntimeError, match="incomplete; missing: model.safetensors"):
+        _resolve(home)
+
+    assert paths.read_model_marker(home / "models" / "facebook" / "sam3") is None
+
+
+def test_requesting_another_revision_replaces_the_folder(hub: _FakeHub, home: Path) -> None:
+    hub.files = (*REPO_FILES, "removed-upstream.txt")
+    _resolve(home)
+    hub.files, hub.sha = REPO_FILES, "rev-next"
+
+    source = _resolve(home, revision="rev-next")
+
+    assert source.revision == "rev-next"
+    assert not (source.snapshot_path / "removed-upstream.txt").exists()
+
+
+def test_single_file_download_does_not_pass_for_the_whole_repo(hub: _FakeHub, home: Path) -> None:
+    file_path = utils.materialize_hf_file("facebook/sam3", "config.json", models_dir=home / "models")
+    assert file_path.is_file()
+
+    source = _resolve(home)
+
+    assert hub.downloads == ["facebook/sam3"] * 2
+    assert (source.snapshot_path / "model.safetensors").is_file()
+
+
+def test_gated_repo_error_is_explained(hub: _FakeHub, home: Path) -> None:
+    def _denied(*args, **kwargs):
+        raise OSError("403 Forbidden: gated repo")
+
+    hub.model_info = _denied
+
+    with pytest.raises(RuntimeError, match="Access to Hugging Face model 'facebook/sam3' was denied"):
+        _resolve(home)
+
+
+def test_ids_without_an_org_are_left_to_the_library(hub: _FakeHub, home: Path, tmp_path: Path) -> None:
+    source = _resolve(home, "local-only-name", caller_cwd=tmp_path)
+
+    assert source.snapshot_path is None
+    assert source.load_arg == "local-only-name"
+    assert utils.build_hf_source_kwargs(source) == {}

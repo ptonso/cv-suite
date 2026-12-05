@@ -45,7 +45,7 @@ def _ctx(
         caller_cwd=tmp_path,
         config_path=tmp_path / "config.yaml",
         weights_dir=tmp_path / "weights",
-        hub_dir=tmp_path / "hub",
+        models_dir=tmp_path / "models",
     )
 
 

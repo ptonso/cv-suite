@@ -56,8 +56,7 @@ class PaliGemmaModel(BaseVLMModel[PGOptions, PGRuntime]):
         cfg = self.load_dataclass_config(ctx.config_path, PGConfig, ctx.options)
         source = utils.materialize_hf_model_source(
             cfg.model_id,
-            hub_dir=ctx.hub_dir,
-            stage_dir=getattr(ctx, "stage_dir", None),
+            models_dir=ctx.models_dir,
             caller_cwd=getattr(ctx, "caller_cwd", Path.cwd()),
         )
         device = utils.select_device(ctx.request.device)
