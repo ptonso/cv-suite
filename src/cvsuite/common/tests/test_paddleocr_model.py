@@ -9,6 +9,7 @@ from cvsuite.common.core.enums import Task
 from cvsuite.common.core import FMRequest, ImageRecord, Record
 from cvsuite.common.core import VisionDataset
 from cvsuite.common.fm.providers.ocr.paddleocr import (
+    _iter_ocr_entries,
     PaddleOCRJob,
     PaddleOCRModel,
     PaddleOCRRuntime,
@@ -78,3 +79,11 @@ def test_load_engine_kwargs_rejects_non_mapping_yaml(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="top-level mapping"):
         _load_engine_kwargs(config_path)
+
+
+def test_ocr_texts_stay_with_their_boxes_when_low_scores_are_filtered() -> None:
+    low, kept = [[0, 0], [1, 0], [1, 1], [0, 1]], [[5, 5], [9, 5], [9, 9], [5, 9]]
+    result = {"dt_polys": [low, kept], "rec_polys": [kept], "rec_texts": ["exit"], "rec_scores": [0.9]}
+
+    assert list(_iter_ocr_entries(result)) == [([(5.0, 5.0), (9.0, 5.0), (9.0, 9.0), (5.0, 9.0)], "exit", 0.9)]
+    assert list(_iter_ocr_entries({"dt_polys": [low], "rec_polys": [], "rec_texts": [], "rec_scores": []})) == []

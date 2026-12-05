@@ -69,9 +69,9 @@ def _iter_ocr_entries(payload: object) -> Iterator[Tuple[List[Tuple[float, float
     if payload is None:
         return
     if isinstance(payload, dict):
-        polys = payload.get("dt_polys") or payload.get("boxes")
-        texts = payload.get("rec_texts") or payload.get("texts")
-        scores = payload.get("rec_scores") or payload.get("scores")
+        polys = payload.get("rec_polys", payload.get("boxes"))
+        texts = payload.get("rec_texts", payload.get("texts"))
+        scores = payload.get("rec_scores", payload.get("scores"))
         if isinstance(polys, Sequence) and isinstance(texts, Sequence):
             scores_seq = list(scores) if isinstance(scores, Sequence) else [None] * len(texts)
             for poly, text, score in zip(polys, texts, scores_seq):

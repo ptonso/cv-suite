@@ -64,7 +64,6 @@ class PaliGemmaModel(BaseVLMModel[PGOptions, PGRuntime]):
         dtype = precision.compute_dtype
         default_device_map = self.resolve_device_map(ctx.request.device)
 
-        qcfg = None
         load_kwargs, _placement = self.build_hf_load_kwargs(
             ctx,
             device,
@@ -79,7 +78,6 @@ class PaliGemmaModel(BaseVLMModel[PGOptions, PGRuntime]):
                 source.load_arg,
                 **utils.build_hf_source_kwargs(
                     source,
-                    quantization_config=qcfg,
                     **load_kwargs,
                 ),
             )

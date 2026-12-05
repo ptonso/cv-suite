@@ -71,7 +71,7 @@ EDIT_MODELS = {
         "backend": "flux2-klein",
         "hf_model": "black-forest-labs/FLUX.2-klein-4B",
         "managed_auto": True,
-        "nf4": True,
+        "nf4": False,
     },
     "step1x_edit": {
         "module": "cvsuite.common.fm.providers.edit.step1x_edit",

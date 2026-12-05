@@ -512,7 +512,7 @@ def test_vlm_cli_vqa_help_does_not_import_torch(monkeypatch, capsys) -> None:
         "cvsuite.vlm.transform.core.runtime",
         "cvsuite.vlm.transform.commands.vqa",
     ]:
-        sys.modules.pop(name, None)
+        monkeypatch.delitem(sys.modules, name, raising=False)
 
     original_import = builtins.__import__
 

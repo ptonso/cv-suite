@@ -30,7 +30,7 @@ class Flux2KleinModel(BaseEditGenerationModel[Flux2KleinOptions]):
     description = "FLUX.2 klein image-edit wrapper."
     options_cls = Flux2KleinOptions
     supports_managed_auto_device = True
-    supports_nf4_precision = True
+    supports_nf4_precision = False
     backend_aliases = {
         **DEFAULT_EDIT_BACKEND_ALIASES,
         "flux2-klein": "cvsuite.common.fm.providers.edit.flux2_klein:Flux2KleinEditBackend",

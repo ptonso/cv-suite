@@ -18,10 +18,15 @@ Versions follow [semver](https://semver.org). While the major version is 0, a mi
 - InternVL and MiniCPM-V apply their remote code patches to the loaded classes.
 - SAM3 keeps library downloads in the shared hub.
 
+Files and annotations that were lost without an error:
+
+- PaddleOCR texts stay with their own boxes.
+
 Commands that failed or ignored flags:
 
 - `dim_edit` and `paddleocr --device gpu` no longer rebuild their environment over packages they never install.
 - In a wheel install, provider environments no longer import the packages of the environment running `cvsuite`.
+- PaliGemma loads with `--precision nf4`, and `flux2_klein` no longer offers it.
 
 ### Added
 
