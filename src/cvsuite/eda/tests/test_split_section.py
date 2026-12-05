@@ -10,8 +10,6 @@ import numpy as np
 import pytest
 import yaml
 
-pytest.importorskip("matplotlib")
-
 from cvsuite.common import similarity  # noqa: E402
 from cvsuite.eda import cli as eda_cli  # noqa: E402
 from cvsuite.eda.tests.planted import noise, planted, save  # noqa: E402

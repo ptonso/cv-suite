@@ -8,21 +8,18 @@ from typing import Mapping, Sequence
 import cv2
 import numpy as np
 
-INSTALL_HINT = 'pip install "cv-suite[eda]"'
 PALETTE = ("#4c78a8", "#f58518", "#54a24b", "#e45756", "#72b7b2", "#b279a2", "#9d755d", "#bab0ac")
 BASELINE = "#888888"
 OTHER = "#c9c9c9"
 
 
 def ensure_matplotlib():
-    """Import matplotlib with the Agg backend, or exit with the install command."""
-    try:
-        import matplotlib
+    """Import pyplot with the Agg backend. Imported on call, so help never loads matplotlib."""
+    import matplotlib
 
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
-    except ImportError:
-        raise SystemExit(f"cvsuite eda draws its figures with matplotlib. Install it with: {INSTALL_HINT}") from None
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
     return plt
 
 

@@ -14,8 +14,6 @@ import pytest
 import yaml
 from PIL import Image
 
-pytest.importorskip("matplotlib")
-
 from cvsuite.eda import cli as eda_cli  # noqa: E402
 from cvsuite.eda.core import style  # noqa: E402
 from cvsuite.eda.core.table import COLUMNS  # noqa: E402
@@ -144,15 +142,6 @@ def test_the_source_is_unchanged_and_a_rerun_needs_overwrite(tmp_path: Path) -> 
     assert stray.read_text() == "mine" and (out / "health" / "tables" / "health.csv").is_file()
     assert report_yaml(out)["sections"]["profile"]["reason"] == "not selected by --only"
     assert tree_digest(src) == before
-
-
-def test_a_missing_matplotlib_raises_before_ingest(tmp_path: Path, monkeypatch) -> None:
-    called = []
-    monkeypatch.setattr(eda_cli.router, "ingest_many", lambda **kw: called.append(kw))
-    monkeypatch.setitem(sys.modules, "matplotlib", None)
-    with pytest.raises(SystemExit, match=r'pip install "cv-suite\[eda\]"'):
-        eda_cli.main([str(tmp_path), "to-report", str(tmp_path / "r")])
-    assert not called
 
 
 def test_help_stays_offline_without_matplotlib() -> None:

@@ -9,6 +9,7 @@ Versions follow [semver](https://semver.org). While the major version is 0, a mi
 - Models are stored as plain folders in `$CVSUITE_HOME/models/<org>/<name>/`. Models downloaded by an earlier release into `hub/models--*` are downloaded again; delete the old folders to reclaim the space. `CVSUITE_HUB_DIR` no longer moves the model weights: set `CVSUITE_MODELS_DIR`.
 - `cache-purge --part hub` is replaced by `--part models`, which removes the models and the hub. The `cache-list --json` and `cache-path --json` keys change to match.
 - `label audit --thresholds` is gone. It never had an effect.
+- The `eda` extra is gone: `matplotlib` is installed with the package. Replace `cv-suite[eda]` with `cv-suite`.
 - `prep process --resize-mode square` requires `--square-mode`.
 - A provider that cannot process a record (missing or unreadable image, failed inference) stops the run with an error. It used to log a warning, mark the record done and exit 0.
 - `to-yolo` and `to-coco` refuse to write into a folder whose `data.yaml` describes the source.

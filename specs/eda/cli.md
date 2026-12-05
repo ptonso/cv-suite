@@ -65,7 +65,6 @@ A dataset with folds ([split](../common/split.md#representation)) MUST have exac
 - A model-backed transform MUST be rejected before ingest.
 - Every per-class and per-group view MUST respect `--top` and MUST be accompanied by a view of the whole distribution.
 - Every figure that shows a rate MUST draw its baseline.
-- A missing `matplotlib` MUST raise before ingest with the install command `pip install "cv-suite[eda]"`.
 - The same dataset, options and seed MUST give the same tables.
 - Help MUST stay offline and MUST NOT import matplotlib.
 

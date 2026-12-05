@@ -13,7 +13,6 @@ from ..branch_cli import build_parser, help_target, parse_help, print_branch_hel
 from ..common.io.common import remove_dirs
 from ..label import cli as label_cli
 from ..label.core import router
-from .core import style
 
 OUTPUT_PKG = f"{__package__}.output.commands"
 PROG = "cvsuite eda"
@@ -43,7 +42,7 @@ EXAMPLES = [
 SUMMARY = (
     "Reads a dataset like `label` does, optionally narrows or splits it with the transforms below, and writes\n"
     "figures and tables per section into a report folder. The analysis never changes its source and runs no\n"
-    "models: write labels with `cvsuite label` first. Needs `pip install \"cv-suite[eda]\"`."
+    "models: write labels with `cvsuite label` first."
 )
 
 
@@ -104,7 +103,6 @@ def main(argv: list[str] | None = None) -> int:
     command_module = _resolve_command_module(command_name)
     parsed_command = build_parser(command_module, prog=f"{PROG} {command_name}").parse_args(command_args)
 
-    style.ensure_matplotlib()
     cleanup: list[str] = []
     try:
         dataset = router.ingest_many(

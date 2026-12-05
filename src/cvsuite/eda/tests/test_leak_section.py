@@ -10,8 +10,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-pytest.importorskip("matplotlib")
-
 from cvsuite.eda import cli as eda_cli  # noqa: E402
 from cvsuite.eda.tests.planted import planted  # noqa: E402
 

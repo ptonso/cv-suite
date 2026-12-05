@@ -3,7 +3,7 @@
 `cvsuite eda` looks at a dataset before you train on it: what it looks like, how the classes are distributed, whether anything is broken, whether the split can be trusted and whether the label can be guessed without looking at the object. It writes figures and tables into a report folder and never touches the source.
 
 ```bash
-pip install "cv-suite[eda]"
+pip install cv-suite
 cvsuite eda ./my-dataset to-report ./report
 ```
 
