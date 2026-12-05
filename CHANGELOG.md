@@ -6,7 +6,7 @@ Versions follow [semver](https://semver.org). While the major version is 0, a mi
 
 ### Breaking
 
-- Models are stored as plain folders in `$CVSUITE_HOME/models/<org>/<name>/`. Models downloaded by an earlier release into `hub/models--*` are downloaded again; delete the old folders to reclaim the space.
+- Models are stored as plain folders in `$CVSUITE_HOME/models/<org>/<name>/`. Models downloaded by an earlier release into `hub/models--*` are downloaded again; delete the old folders to reclaim the space. `CVSUITE_HUB_DIR` no longer moves the model weights: set `CVSUITE_MODELS_DIR`.
 - `cache-purge --part hub` is replaced by `--part models`, which removes the models and the hub. The `cache-list --json` and `cache-path --json` keys change to match.
 - `label audit --thresholds` is gone. It never had an effect.
 - `prep process --resize-mode square` requires `--square-mode`.
