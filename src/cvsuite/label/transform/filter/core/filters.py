@@ -164,12 +164,12 @@ class ThresholdFilter:
         sources = batch["sources"]  # type: ignore[assignment]
 
         if boxes.size == 0:
-            return replace(rec, boxes=[], polys=[])  # type: ignore[name-defined]
+            return apply_sources_to_record(rec, [])
 
         keep_conf = self._confidence_keep_mask(scores, sources, labels)
         boxes, scores, labels, masks, sources = _slice_batch(boxes, scores, labels, masks, sources, keep_conf)
         if boxes.size == 0:
-            return replace(rec, boxes=[], polys=[])  # type: ignore[name-defined]
+            return apply_sources_to_record(rec, [])
 
         feats = self.fx.compute(
             H=int(batch["H"]),  # type: ignore[arg-type]

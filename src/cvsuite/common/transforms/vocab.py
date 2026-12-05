@@ -105,11 +105,16 @@ def _shape_label(shape) -> str:
 def _remap_shapes(shapes: list, name_map: Mapping[str, str | None]) -> list:
     out = []
     for shape in shapes:
-        old = _shape_label(shape)
+        label = _shape_label(shape)
+        kind = shape.get("shape_type") if isinstance(shape, dict) else shape.shape_type
+        old, dash, part = label, "", ""
+        if label not in name_map and kind in ("point", "points"):
+            old, dash, part = label.partition("-")
         if old not in name_map:
             out.append(shape)
         elif name_map[old] is not None:
-            out.append({**shape, "label": name_map[old]} if isinstance(shape, dict) else replace(shape, label=name_map[old]))
+            new = f"{name_map[old]}{dash}{part}"
+            out.append({**shape, "label": new} if isinstance(shape, dict) else replace(shape, label=new))
     return out
 
 

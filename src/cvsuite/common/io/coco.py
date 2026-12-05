@@ -411,9 +411,8 @@ class CocoAdapter:
             cat_ids = [item["id"] for item in cats]
 
         images = []
-        anns = []
+        anns: list[dict[str, object]] = []
         vqa_entries: list[dict[str, object]] = []
-        ann_id = 1
 
         if dst.suffix:
             raise ValueError(f"COCO output is a directory, not a file: {dst}")
@@ -462,22 +461,20 @@ class CocoAdapter:
                     entry["meta"] = vqa.meta
                 vqa_entries.append(entry)
 
-            if task == "det":
-                for box in record.boxes:
-                    width = box.w * record.image.width
-                    height = box.h * record.image.height
-                    x = box.cx * record.image.width - width / 2
-                    y = box.cy * record.image.height - height / 2
-                    anns.append({"id": ann_id, "image_id": img_id, "category_id": cat_ids[box.cls] if 0 <= box.cls < len(cat_ids) else box.cls, "bbox": [x, y, width, height], "area": width * height, "iscrowd": 0})
-                    ann_id += 1
-            else:
-                for poly in record.polys:
-                    seg = [sum(([x * record.image.width, y * record.image.height] for x, y in poly.points), [])]
-                    xs = [x * record.image.width for x, _ in poly.points]
-                    ys = [y * record.image.height for _, y in poly.points]
-                    x1, y1, x2, y2 = min(xs), min(ys), max(xs), max(ys)
-                    anns.append({"id": ann_id, "image_id": img_id, "category_id": cat_ids[poly.cls] if 0 <= poly.cls < len(cat_ids) else poly.cls, "segmentation": seg, "bbox": [x1, y1, x2 - x1, y2 - y1], "area": (x2 - x1) * (y2 - y1), "iscrowd": 0})
-                    ann_id += 1
+            def annotation(cls_idx: int, x: float, y: float, width: float, height: float, **extra: object) -> dict[str, object]:
+                category = cat_ids[cls_idx] if 0 <= cls_idx < len(cat_ids) else cls_idx
+                return {"id": len(anns) + 1, "image_id": img_id, "category_id": category, "bbox": [x, y, width, height], "area": width * height, "iscrowd": 0, **extra}
+
+            if task != "det":
+                for parts in common.polygon_instances(record):
+                    seg = [[value for x, y in part.points for value in (x * record.image.width, y * record.image.height)] for part in parts]
+                    xs = [value for coords in seg for value in coords[0::2]]
+                    ys = [value for coords in seg for value in coords[1::2]]
+                    anns.append(annotation(parts[0].cls, min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys), segmentation=seg))
+            for box in record.boxes if task == "det" else common.unpaired_boxes(record):
+                width = box.w * record.image.width
+                height = box.h * record.image.height
+                anns.append(annotation(box.cls, box.cx * record.image.width - width / 2, box.cy * record.image.height - height / 2, width, height))
 
         payload: dict[str, Any] = {"images": images, "annotations": anns, "categories": cats}
         if vqa_entries:
@@ -501,6 +498,8 @@ class CocoAdapter:
         claims = claims or common.OutputClaims()
         requested = common.canonical_task_id(task or dataset.task or "auto")
         use_task = "inst-seg" if requested == "auto" and any(record.polys for record in dataset.records) else "det" if requested == "auto" else common.canonical_task_id(requested, allow_auto=False)
+        if use_task == "pose" or any(record.kpts for record in dataset.records):
+            raise ValueError("COCO output does not write keypoints. Write pose datasets with to-yolo or to-labelme.")
         split_values = splits or sorted({record.split for record in dataset.records}) or ["train"]
         normalized_splits = [common.canonical_split_id(item) for item in split_values]
         for split in normalized_splits:

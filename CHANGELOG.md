@@ -24,6 +24,11 @@ Files and annotations that were lost without an error:
 
 - `--overwrite` through a symbolic link can no longer remove the source images.
 - `prep arrange`, `process` and `sample` keep files that share a name, and `process --transfer move` never deletes a source whose output was overwritten or is itself.
+- `label filter` and `ops rebox` keep pose boxes.
+- `to-coco` keeps boxes that have no polygon, and refuses pose datasets, which it wrote without keypoints.
+- LabelMe round trips no longer bring back removed shapes or duplicate rectangles and points, and `remap-classes` renames keypoints with their class.
+- A question answered `0` or `false` keeps its answer.
+- Instance segmentation is counted once per instance in `split` and `eda`.
 - Rotated JPEGs keep their quality in `prep orient`.
 - PaddleOCR texts stay with their own boxes.
 

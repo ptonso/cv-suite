@@ -19,7 +19,7 @@ from typing import Any, Callable, Iterable, Iterator, Sequence
 import yaml
 from PIL import Image
 
-from cvsuite.common.core import Classification, ImageInfo, VisionDataset, VisionRecord, VQA
+from cvsuite.common.core import BBox, Classification, ImageInfo, Polygon, VisionDataset, VisionRecord, VQA
 
 IMG_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".pgm", ".ppm", ".tif", ".tiff", ".webp"}
 DEFAULT_MANIFEST_NAMES = ("vqa.json", "manifest.json")
@@ -53,6 +53,21 @@ def read_yaml_or_json(path: Path) -> Any:
 
 def ensure_path(path: str | Path) -> Path:
     return path if isinstance(path, Path) else Path(path)
+
+
+def polygon_instances(record: VisionRecord) -> list[list[Polygon]]:
+    """Polygons grouped into instances: parts of one mask share a class and an id."""
+    grouped: dict[object, list[Polygon]] = {}
+    for index, poly in enumerate(record.polys):
+        grouped.setdefault((poly.cls, poly.id) if poly.id is not None else index, []).append(poly)
+    return list(grouped.values())
+
+
+def unpaired_boxes(record: VisionRecord) -> list[BBox]:
+    """Boxes that are an instance of their own: no `seg` box, and no polygon of their class shares their id or group."""
+    ids = {(p.cls, p.id) for p in record.polys if p.id is not None}
+    groups = {(p.cls, p.group_id) for p in record.polys if p.group_id is not None}
+    return [b for b in record.boxes if b.kind != "seg" and (b.cls, b.id) not in ids and (b.cls, b.group_id) not in groups]
 
 
 def canonical_task_id(task: object, *, allow_auto: bool = True) -> str | None:
@@ -363,7 +378,7 @@ def qa_from_payload(payload: dict[str, Any], *, source: str, question_keys: Sequ
 
     return VQA(
         question=question,
-        answer=str(payload.get("answer", "") or ""),
+        answer="" if payload.get("answer") is None else str(payload["answer"]),
         score=payload.get("score"),
         model=(str(payload["model"]) if payload.get("model") else None),
         meta=meta,

@@ -129,7 +129,7 @@ def apply_sources_to_record(rec: Record, sources: List[SourceRef]) -> Record:
         if poly_idx is not None:
             kept_polys_idx.add(int(poly_idx))
 
-    new_boxes = [b for i, b in enumerate(rec.boxes) if i in kept_boxes_idx]
+    new_boxes = [b for i, b in enumerate(rec.boxes) if b.kind == "pose" or i in kept_boxes_idx]
     new_polys = [p for i, p in enumerate(rec.polys) if i in kept_polys_idx] if rec.polys else []
     return replace(rec, boxes=new_boxes, polys=new_polys)
 

@@ -25,5 +25,5 @@ def rebox_item(it: Record, mode: str, margin: float, edge_tol: float) -> Record:
     elif mode == "adaptive":
         w *= 1 + margin * 2
         h *= 1 + margin * 2
-    it.boxes = [BBox(cx=cx, cy=cy, w=w, h=h, cls=it.kpts[0].cls)]
+    it.boxes = [BBox(cx=cx, cy=cy, w=w, h=h, cls=it.kpts[0].cls, label=it.kpts[0].label, kind="pose")]
     return it

@@ -9,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
+from cvsuite.common.io.common import polygon_instances, unpaired_boxes
 from cvsuite.common.transforms.split import record_labels
 from cvsuite.eda.core.sections import Context, split_order
 from cvsuite.eda.core.style import bars, new_figure, save_figure, spans_orders, top_entries
@@ -46,13 +47,12 @@ def box_stats(ctx: Context) -> dict[str, list[tuple[float, float, float, float]]
         def name(item) -> str:
             return classes[item.cls] if 0 <= item.cls < len(classes) else (item.label or str(item.cls))
 
-        for box in record.boxes:
-            if box.kind != "seg":
-                out[name(box)].append((math.sqrt(box.w * width * box.h * height), box.w * box.h, box.cx, box.cy))
-        for poly in record.polys:
-            xs, ys = [p[0] for p in poly.points], [p[1] for p in poly.points]
+        for box in unpaired_boxes(record):
+            out[name(box)].append((math.sqrt(box.w * width * box.h * height), box.w * box.h, box.cx, box.cy))
+        for parts in polygon_instances(record):
+            xs, ys = [p[0] for part in parts for p in part.points], [p[1] for part in parts for p in part.points]
             w, h = max(xs) - min(xs), max(ys) - min(ys)
-            out[name(poly)].append((math.sqrt(w * width * h * height), w * h, min(xs) + w / 2, min(ys) + h / 2))
+            out[name(parts[0])].append((math.sqrt(w * width * h * height), w * h, min(xs) + w / 2, min(ys) + h / 2))
     return out
 
 

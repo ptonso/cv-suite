@@ -21,7 +21,7 @@ The filter family post-processes permissive detections or segmentations, for exa
 
 ### apply
 
-Either `--config <yaml>` or at least one inline threshold: `--det-conf`, `--seg-conf`, `--nms-iou`, `--cross-class-iou`, repeatable `--class-det-conf label=value`, repeatable `--class-seg-conf label=value`; plus `--with-rgb`. Result is a filtered `VisionDataset`, with a `filter_results.yaml` summary written beside the target output area.
+Either `--config <yaml>` or at least one inline threshold: `--det-conf`, `--seg-conf`, `--nms-iou`, `--cross-class-iou`, repeatable `--class-det-conf label=value`, repeatable `--class-seg-conf label=value`; plus `--with-rgb`. Result is a filtered `VisionDataset`, with a `filter_results.yaml` summary written beside the target output area. Pose boxes pass through unfiltered.
 
 ### train-logistic
 

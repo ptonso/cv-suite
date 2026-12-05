@@ -201,17 +201,14 @@ def _pose_instances(shapes: list[dict[str, Any]], *, keypoints_file: Path | None
         elif shape_type == "point" and isinstance(points, list):
             for point in points:
                 points_all.append((label, float(point[0]), float(point[1])))
-    instances: list[tuple[str, list[tuple[str, float, float]]]] = []
-    if rects:
-        for cls_name, (x1, y1, x2, y2) in rects:
-            pts = [(label, x, y) for label, x, y in points_all if x1 <= x <= x2 and y1 <= y <= y2]
-            if pts:
-                instances.append((cls_name, pts))
-    else:
-        buckets: dict[str, list[tuple[str, float, float]]] = {}
-        for label, x, y in points_all:
-            buckets.setdefault(_base_label(label, shape_type="point"), []).append((label, x, y))
-        instances.extend((parent, pts) for parent, pts in buckets.items())
+    inside = [[(label, x, y) for label, x, y in points_all if x1 <= x <= x2 and y1 <= y <= y2] for _, (x1, y1, x2, y2) in rects]
+    instances = [(cls_name, pts) for (cls_name, _), pts in zip(rects, inside) if pts]
+    claimed = {point for pts in inside for point in pts}
+    buckets: dict[str, list[tuple[str, float, float]]] = {}
+    for point in points_all:
+        if point not in claimed:
+            buckets.setdefault(_base_label(point[0], shape_type="point"), []).append(point)
+    instances.extend(buckets.items())
 
     ordering = _keypoint_order(keypoints_file)
     out: list[tuple[str, list[tuple[str, float, float]]]] = []
@@ -223,9 +220,60 @@ def _pose_instances(shapes: list[dict[str, Any]], *, keypoints_file: Path | None
     return out
 
 
-def _shape_key(shape: dict[str, Any]) -> tuple:
-    pts = tuple((round(float(point[0]), 3), round(float(point[1]), 3)) for point in shape.get("points", []))
-    return (str(shape.get("shape_type", "")), str(shape.get("label", "")), pts)
+def _geometry(shape_type: str, points: list) -> tuple:
+    if shape_type == "rectangle":
+        xs, ys = [point[0] for point in points], [point[1] for point in points]
+        points = [(min(xs), min(ys)), (max(xs), max(ys))]
+    return shape_type, tuple((round(float(x), 3), round(float(y), 3)) for x, y in points)
+
+
+def _is_keypoint_extent(box: BBox, kpts: list[Keypoints]) -> bool:
+    """A pose box that is just the extent of its points carries nothing: the reader derives it again."""
+    if box.kind != "pose":
+        return False
+    for keypoints in kpts:
+        xs, ys = [x for x, _, _ in keypoints.points], [y for _, y, _ in keypoints.points]
+        extent = ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, max(xs) - min(xs), max(ys) - min(ys))
+        if all(abs(a - b) < 1e-6 for a, b in zip(extent, (box.cx, box.cy, box.w, box.h))):
+            return True
+    return False
+
+
+class _SourceShapes:
+    """The shapes a record was read from, matched to current annotations by geometry for the fields cvsuite does not model."""
+
+    def __init__(self, shapes: list[dict[str, Any]]) -> None:
+        self.by_geometry: dict[tuple, list[dict[str, Any]]] = {}
+        self.unmodeled: list[dict[str, Any]] = []
+        for shape in map(_round_trip_shape, shapes):
+            kind = _normalize_shape_type(shape)
+            points = shape.get("points", [])
+            if kind == "point":
+                for point in points:
+                    self.by_geometry.setdefault(_geometry(kind, [point]), []).append({**shape, "points": [point]})
+            elif (kind == "rectangle" and len(points) >= 2) or (kind == "polygon" and len(points) >= 3):
+                self.by_geometry.setdefault(_geometry(kind, points), []).append(shape)
+            else:
+                self.unmodeled.append(shape)
+
+    def merge(self, shape: dict[str, Any]) -> dict[str, Any] | None:
+        """`shape` completed from its source, or None for a point already written for another instance."""
+        kind = shape["shape_type"]
+        key = _geometry(kind, shape["points"])
+        if key not in self.by_geometry:
+            return {"flags": {}, **shape}
+        candidates = self.by_geometry[key]
+        if not candidates:
+            return None if kind == "point" else {"flags": {}, **shape}
+        source = candidates.pop(next((i for i, item in enumerate(candidates) if item.get("label") == shape["label"]), 0))
+        if kind == "point":
+            return {**source, "shape_type": kind, **{k: v for k, v in shape.items() if k == "group_id" and v is not None}}
+        points = [list(point) for point in source["points"]]
+        if kind == "rectangle":
+            xs, ys = [point[0] for point in points], [point[1] for point in points]
+            points = [[min(xs), min(ys)], [max(xs), max(ys)]]
+        kept = {k: v for k, v in source.items() if k not in ("attributes", "score")}
+        return {**kept, **{k: v for k, v in shape.items() if v is not None or k not in kept}, "points": points}
 
 
 def _annotation_metadata(annotation: BBox | Polygon) -> dict[str, Any]:
@@ -429,38 +477,12 @@ class LabelMeAdapter:
             else:
                 common.copy_or_link(src, img_dst, link_mode=link_mode)
 
-            original_shapes = list(record.round_trip.get("labelme", {}).get("shapes", []))
-            merged_shapes: list[dict[str, Any]] = []
-            seen: dict[tuple, int] = {}
-            for shape in original_shapes:
-                shape = _round_trip_shape(shape)
-                key = _shape_key(shape)
-                seen[key] = len(merged_shapes)
-                merged_shapes.append(shape)
-
-            def append_shape(shape: dict[str, Any]) -> None:
-                key = _shape_key(shape)
-                idx = seen.get(key)
-                if idx is None:
-                    seen[key] = len(merged_shapes)
-                    merged_shapes.append(shape)
-                    return
-                current = dict(merged_shapes[idx])
-                for field in ("group_id", "description"):
-                    if current.get(field) is None and shape.get(field) is not None:
-                        current[field] = shape[field]
-                current_flags = current.get("flags") if isinstance(current.get("flags"), dict) else {}
-                new_flags = shape.get("flags") if isinstance(shape.get("flags"), dict) else {}
-                if new_flags:
-                    current["flags"] = {**current_flags, **new_flags}
-                current_attrs = current.get("attributes") if isinstance(current.get("attributes"), dict) else {}
-                new_attrs = shape.get("attributes") if isinstance(shape.get("attributes"), dict) else {}
-                if new_attrs:
-                    current["attributes"] = {**current_attrs, **new_attrs}
-                current.update({key: value for key, value in shape.items() if key not in {"points", "label", "shape_type", "flags", "attributes"} and value is not None})
-                merged_shapes[idx] = current
+            sources = _SourceShapes(record.round_trip.get("labelme", {}).get("shapes", []))
+            generated: list[dict[str, Any]] = []
 
             for box in record.boxes:
+                if _is_keypoint_extent(box, record.kpts):
+                    continue
                 width = box.w * record.image.width
                 height = box.h * record.image.height
                 cx = box.cx * record.image.width
@@ -474,7 +496,7 @@ class LabelMeAdapter:
                 attrs = _annotation_attributes(box)
                 if attrs:
                     shape["attributes"] = attrs
-                append_shape(shape)
+                generated.append(shape)
 
             for poly in record.polys:
                 label = dataset.classes[poly.cls] if 0 <= poly.cls < len(dataset.classes) else (poly.label or str(poly.cls))
@@ -482,17 +504,19 @@ class LabelMeAdapter:
                 attrs = _annotation_attributes(poly)
                 if attrs:
                     shape["attributes"] = attrs
-                append_shape(shape)
+                generated.append(shape)
 
             for keypoints in record.kpts:
                 label = dataset.classes[keypoints.cls] if 0 <= keypoints.cls < len(dataset.classes) else (keypoints.label or str(keypoints.cls))
                 for x, y, _vis in keypoints.points:
-                    append_shape({"label": label, "points": [[x * record.image.width, y * record.image.height]], "group_id": keypoints.group_id, "shape_type": "point", "flags": {}})
+                    generated.append({"label": label, "points": [[x * record.image.width, y * record.image.height]], "group_id": keypoints.group_id, "shape_type": "point"})
+
+            shapes = [merged for shape in generated if (merged := sources.merge(shape)) is not None]
 
             payload: dict[str, Any] = {
                 "version": "5.8.3",
                 "flags": {},
-                "shapes": merged_shapes,
+                "shapes": shapes + sources.unmodeled,
                 "imagePath": img_dst.name if not embed_image else src.name,
                 "imageData": image_data,
                 "imageHeight": record.image.height,

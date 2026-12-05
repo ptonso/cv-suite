@@ -235,7 +235,7 @@ def qa_from_payload(payload: dict[str, Any], *, source: str, question_keys: Sequ
 
     return VQA(
         question=question,
-        answer=str(payload.get("answer", "") or ""),
+        answer="" if payload.get("answer") is None else str(payload["answer"]),
         score=payload.get("score"),
         model=(str(payload["model"]) if payload.get("model") else None),
         meta=meta,

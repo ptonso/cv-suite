@@ -11,7 +11,7 @@ import numpy as np
 
 from cvsuite.common import splitting
 from cvsuite.common.core import VisionDataset, VisionRecord
-from cvsuite.common.io.common import CLASS_DIR_MULTI_LABELS_ATTR
+from cvsuite.common.io.common import CLASS_DIR_MULTI_LABELS_ATTR, polygon_instances, unpaired_boxes
 from cvsuite.common.io.folds import FOLD_SPLITS_ATTR, FOLDS_META
 from cvsuite.common.keys import group_records, parse_key
 
@@ -79,7 +79,7 @@ def _label_name(item, classes: list[str]) -> str:
 
 def record_labels(record: VisionRecord, classes: list[str]) -> list[str]:
     """One entry per annotation (a polygon and the box derived from it count once), else the classification labels."""
-    annotated = [_label_name(p, classes) for p in record.polys] + [_label_name(b, classes) for b in record.boxes if b.kind != "seg"]
+    annotated = [_label_name(parts[0], classes) for parts in polygon_instances(record)] + [_label_name(b, classes) for b in unpaired_boxes(record)]
     if annotated:
         return annotated
     labels: list[str] = []
@@ -108,10 +108,10 @@ def _bucket_names(edges: list[float]) -> list[str]:
 def _annotation_sizes(record: VisionRecord, classes: list[str]) -> list[tuple[str, float]]:
     """`(class, sqrt(w * h) in source pixels)` for the annotations `record_labels` counts."""
     width, height = record.image.width, record.image.height
-    out = [(_label_name(b, classes), math.sqrt(b.w * width * b.h * height)) for b in record.boxes if b.kind != "seg"]
-    for poly in record.polys:
-        xs, ys = [p[0] for p in poly.points], [p[1] for p in poly.points]
-        out.append((_label_name(poly, classes), math.sqrt((max(xs) - min(xs)) * width * (max(ys) - min(ys)) * height)))
+    out = [(_label_name(b, classes), math.sqrt(b.w * width * b.h * height)) for b in unpaired_boxes(record)]
+    for parts in polygon_instances(record):
+        xs, ys = [p[0] for part in parts for p in part.points], [p[1] for part in parts for p in part.points]
+        out.append((_label_name(parts[0], classes), math.sqrt((max(xs) - min(xs)) * width * (max(ys) - min(ys)) * height)))
     return out
 
 
