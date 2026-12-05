@@ -69,7 +69,7 @@ def register_subcommand(subparsers: argparse._SubParsersAction[argparse.Argument
     parser.add_argument(
         "--unzip",
         action="store_true",
-        help="Expand supported archive files before other structural operations.",
+        help="Read the files inside .zip and .tar* archives under src, each into a folder named after the archive. The archives stay untouched.",
     )
 
     parser.add_argument(

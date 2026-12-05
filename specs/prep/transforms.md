@@ -24,6 +24,7 @@ The four `prep` commands do the real work of the branch: `arrange` normalizes fo
 
 `src`, `dst`, `--unzip`, `--flatten [plain|enc-prefix|enc-suffix]` (no value means `plain`, absent means no flattening), `--exact-dedup`, `--perceptual-dedup [THRESHOLD]`, `--rename-seq`, `--dst-subdir NAME`, `--link-mode {copy,move,hard}`, `--non-image {skip,collect,keep}`, `--dry-run`, `--no-manifest`, `-v/--verbose`.
 
+- `--unzip`: each `.zip`, `.tar`, `.tar.gz`, `.tgz`, `.tar.bz2` or `.tar.xz` under `src` is unpacked (one level) into a temporary folder beside `dst` (the system temp folder on `--dry-run`) and its members join the run under `<archive dir>/<archive stem>/`. A member that would land outside the archive raises. The folder is removed afterwards and the archives are never moved or changed, so `--link-mode` applies to the extracted files.
 - Exact dedup: first seen wins by `(size, sha1)`; also skips incoming files already under `dst`.
 - Perceptual dedup: first seen wins by pHash Hamming distance `<= THRESHOLD` (default 5; lower is stricter); images only; also skips incoming images near any image already under `dst`. Non-image files pass through under the `--non-image` policy.
 - `--rename-seq` names images `000001.ext`, starting after the largest sequence id under `dst`, and keeps relative directories unless `--flatten` is set.

@@ -27,6 +27,7 @@ Files and annotations that were lost without an error:
 
 Commands that failed or ignored flags:
 
+- `prep arrange --unzip` extracts `.zip` and `.tar` archives found under the source.
 - `flux2_klein` and `qwen_image_edit` follow the size of the source image, and `--num-images` with a seed gives different images.
 - `.yml` and `.json` prompt files are read as files.
 - `gen edit` finds the originals of a manifest source.

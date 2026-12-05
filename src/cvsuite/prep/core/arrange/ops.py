@@ -9,6 +9,7 @@ from ..actions import Action, allocate_dst, holds_other_content
 from ..config import FlattenMode, ArrangeConfig, NonImagePolicy
 from ..fs import PREP_MANIFEST_NAME, PREP_NON_IMAGE_DIR, file_hash, file_size, is_image, iter_files, perceptual_hash
 from ..logging import Logger
+from .archives import archive_stem, extract_archive
 
 
 @dataclass
@@ -48,11 +49,24 @@ def build_existing_phashes(dst: Path, logger: Logger) -> list[imagehash.ImageHas
     return phashes
 
 
-def build_entries(config: ArrangeConfig, logger: Logger) -> list[FileEntry]:
-    paths = sorted(iter_files(config.src))
+def source_files(config: ArrangeConfig, workdir: Path | None) -> list[tuple[Path, Path]]:
+    """`(path, relative path)` of every input file. With `workdir`, each archive is replaced by its members under `<archive stem>/`."""
+    files: list[tuple[Path, Path]] = []
+    for index, path in enumerate(sorted(iter_files(config.src))):
+        rel = path.relative_to(config.src)
+        stem = archive_stem(path) if workdir else None
+        if stem is None:
+            files.append((path, rel))
+            continue
+        target = workdir / str(index)
+        extract_archive(path, target)
+        files.extend((member, rel.parent / stem / member.relative_to(target)) for member in sorted(iter_files(target)))
+    return files
+
+
+def build_entries(files: Sequence[tuple[Path, Path]], logger: Logger) -> list[FileEntry]:
     entries: list[FileEntry] = []
-    for path in tqdm(paths, desc="Scanning src", unit=" file"):
-        rel_src = path.relative_to(config.src)
+    for path, rel_src in tqdm(files, desc="Scanning src", unit=" file"):
         image_flag = is_image(path)
         size = file_size(path)
         entry = FileEntry(
