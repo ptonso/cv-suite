@@ -16,7 +16,7 @@ A provider process loads a dataset JSON, validates the `FMRequest`, processes th
 - **`model_id`**: the backend checkpoint identity, inside `FMRequest.model_args`. Different from the provider name.
 - **Provider spec** (`ProviderSpec`): metadata used by help and resolution.
 - **Base**: a family's shared provider class (`BaseFMModel` and `common/fm/providers/bases/*`).
-- **Managed auto placement**: the VLM path where `--device auto` builds a Hugging Face device map and memory budget.
+- **Managed auto placement**: the path where a provider that supports it turns `--device auto` into a Hugging Face device map and memory budget.
 - **`fm_tasks`**: record attribute appended by the bases to list which model tasks touched the record.
 
 ## Map
@@ -49,6 +49,7 @@ Module metadata a provider module may expose: `DEFAULT_MODEL_ID`, `PARAMS`, `MOD
 
 - `BaseFMModel.build_cli_parser()` exposes `--input`, `--output`, `--no-resume`.
 - `BaseFMModel.run_from_paths(ProcessArgs)` loads the dataset, validates `FMRequest`, restores checkpoints, processes jobs, updates model metadata, and writes the output JSON. Metadata lands in `dataset.meta["fm"]` and on records.
+- `--device auto`: a provider with `supports_managed_auto_device` receives it unchanged. For every other provider `BaseFMModel` resolves it to `cuda` when available, else `cpu`, before the runtime loads. `auto` with `nf4` precision raises for providers without managed NF4 placement.
 - Resumable state uses `manifest.json`, `state.json`, `records.jsonl`, `completed_jobs.jsonl`.
 - `model_args` are validated against a dataclass options class.
 
@@ -62,6 +63,7 @@ Module metadata a provider module may expose: `DEFAULT_MODEL_ID`, `PARAMS`, `MOD
 
 ## Constraints
 
+- A provider without managed auto placement MUST see only a concrete device.
 - Provider names MUST be resolved per family; a provider may exist in one family and not another.
 - Aliases MUST be explicit (`minicpm-v` resolves to `minicpm_v`).
 - API providers MUST be hard-coded `ProviderSpec` entries and MUST NOT be discovered from the filesystem.
@@ -80,3 +82,4 @@ To add a provider: copy `common/fm/providers/_template.py` into the right family
 ## History
 
 - [Isolated provider environments](../logs/2026-09-20_isolated-provider-environments.md): why local providers are separate processes with their own environments.
+- [Plain model folders](../logs/2026-12-04_plain-model-folders.md): why `--device auto` resolves for every provider.

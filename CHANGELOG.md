@@ -12,6 +12,7 @@ Versions follow [semver](https://semver.org). While the major version is 0, a mi
 ### Fixed
 
 - Downloads with `huggingface_hub` 2.x kept losing their large weight files, ending in "does not appear to have a file named model.safetensors".
+- `--device auto`, the default of `label ground`, works on every local provider. Providers without managed placement run on the GPU when available and on the CPU otherwise.
 - A partial model in your Hugging Face cache is no longer shared, and OVIS and LocateAnything no longer patch code inside that cache.
 - InternVL and MiniCPM-V apply their remote code patches to the loaded classes.
 - SAM3 keeps library downloads in the shared hub.

@@ -9,6 +9,7 @@ import pytest
 
 from cvsuite.common.core import FMRequest, ImageRecord, Record
 from cvsuite.common.core import VisionDataset
+from cvsuite.common.fm.core import utils as fm_utils
 from cvsuite.common.fm.providers.base import BaseFMModel, BatchResult, ProcessArgs, RuntimeContext
 
 
@@ -128,17 +129,18 @@ def test_compute_run_id_changes_when_input_image_stats_change(tmp_path: Path) ->
     assert first != second
 
 
-def test_base_fm_model_rejects_auto_for_unsupported_model(tmp_path: Path) -> None:
-    dataset = VisionDataset(
-        records=[Record(image=ImageRecord(path=tmp_path / "img.jpg", width=10, height=10))],
-        fm_request=FMRequest(provider="fake", task="test", device="auto"),
-    )
-    input_path = tmp_path / "input.json"
-    output_path = tmp_path / "output.json"
-    dataset.to_json(input_path)
+@pytest.mark.parametrize(("has_cuda", "expected"), [(False, "cpu"), (True, "cuda")])
+def test_base_fm_model_resolves_auto_for_unmanaged_model(
+    monkeypatch: pytest.MonkeyPatch,
+    has_cuda: bool,
+    expected: str,
+) -> None:
+    monkeypatch.setattr(fm_utils.torch.cuda, "is_available", lambda: has_cuda)
+    request = FMRequest(provider="fake", task="test", device="auto")
 
-    with pytest.raises(RuntimeError, match="`--device auto` is not implemented"):
-        _FakeModel().run_from_paths(ProcessArgs(input=input_path, output=output_path))
+    _FakeModel().validate_auto_device_request(request)
+
+    assert request.device == expected
 
 
 def test_base_fm_model_rejects_auto_nf4_even_before_runtime_load(tmp_path: Path) -> None:

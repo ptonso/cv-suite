@@ -76,6 +76,8 @@ cvsuite keeps these out of your main environment. The first time you use a local
 2. That builds a dedicated virtualenv under `$CVSUITE_HOME/providers/<provider>/` and fetches weights into `$CVSUITE_HOME/models/<org>/<name>/`.
 3. The model runs in a subprocess against that venv; results are merged back into your dataset.
 
+`--device auto` picks the GPU when one is available and the CPU otherwise. Providers with managed placement spread the model across devices.
+
 Subsequent runs reuse the venv and weights. API-backed providers (e.g. `openrouter`) skip the venv and just need an API key in the environment or a nearby `.env` file.
 
 ### Where things are cached

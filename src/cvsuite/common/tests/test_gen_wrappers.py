@@ -209,11 +209,14 @@ def test_flux_wrapper_rejects_auto_nf4_requests() -> None:
         model.validate_auto_device_request(FMRequest(provider="flux", task="gen", device="auto", precision="nf4"))
 
 
-def test_step1x_wrapper_rejects_managed_auto_device() -> None:
+def test_step1x_wrapper_resolves_auto_to_a_plain_device(monkeypatch) -> None:
     model = import_module(str(EDIT_MODELS["step1x_edit"]["module"])).MODEL
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    request = FMRequest(provider="step1x_edit", task="gen", device="auto", precision="fp32")
 
-    with pytest.raises(RuntimeError, match="`--device auto` is not implemented"):
-        model.validate_auto_device_request(FMRequest(provider="step1x_edit", task="gen", device="auto", precision="fp32"))
+    model.validate_auto_device_request(request)
+
+    assert request.device == "cuda"
 
 
 def test_dim_edit_wrapper_accepts_auto_device_when_cuda_available(monkeypatch) -> None:

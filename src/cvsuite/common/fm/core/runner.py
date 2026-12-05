@@ -86,7 +86,6 @@ HF_MANAGED_AUTO_MODEL_NAMES = frozenset(
         "qwen",
         "qwen_image",
         "qwen_image_edit",
-        "rex_omni",
         "sam3",
         "sana",
         "stable_diffusion",

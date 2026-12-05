@@ -465,11 +465,7 @@ class BaseFMModel(Generic[TOptions, TJob, TRuntime]):
                 "Use `--device cuda --precision nf4` or switch to fp32/fp16/bf16."
             )
         if require_supported and not self.supports_managed_auto_device:
-            raise RuntimeError(
-                f"`--device auto` is not implemented for model '{self.model_name}'. "
-                "Managed auto placement is currently only supported for selected Hugging Face-backed models. "
-                "Use `--device cpu` or `--device cuda`."
-            )
+            request.device = "cuda" if fm_utils.torch.cuda.is_available() else "cpu"
 
     @staticmethod
     def _summarize_subprocess_failure(result: subprocess.CompletedProcess[str]) -> str:

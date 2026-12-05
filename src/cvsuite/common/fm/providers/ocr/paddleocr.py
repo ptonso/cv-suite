@@ -128,6 +128,7 @@ def _load_engine_kwargs(config_path: Path | None) -> dict[str, Any]:
 
 class PaddleOCRModel(BaseOCRModel[PaddleOCROptions, PaddleOCRRuntime]):
     description = "PaddleOCR wrapper: OCR boxes and text over a VisionDataset JSON."
+    supports_managed_auto_device = True
     options_cls = PaddleOCROptions
 
     def load_runtime(self, dataset: VisionDataset, ctx: RuntimeContext[PaddleOCROptions]) -> PaddleOCRRuntime:
