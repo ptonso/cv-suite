@@ -121,8 +121,9 @@ def run_preview(
         cv2.setWindowTitle(win, title)
         cv2.imshow(win, vis)
 
-        k = cv2.waitKey(0) & 0xFF
-        if k in (27, ord("q")):
+        pressed = cv2.waitKey(0)
+        k = pressed & 0xFF
+        if pressed == -1 or k in (27, ord("q")):
             break
         if k in (81, ord("a")):
             idx = (idx - 1) % n

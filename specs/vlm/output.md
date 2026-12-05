@@ -21,7 +21,7 @@ The VLM outputs write three persistent formats (flat JSON pairs, shard TAR archi
 - `to-json` (canonical `flat_vlm_json`): `dst`, `--link-mode {copy,hard,sym}`, `--skip-images`. Writes one JSON sidecar per record.
 - `to-shards` (canonical `shards_vlm`): `dst`, `--target-shard-size-mb`, `--max-samples-per-shard`. Rolls shards by approximate bytes and/or samples, under `dst/shards/`.
 - `to-vqa-style` (canonical `vqa_style`): `dst`, `--link-mode {copy,hard,sym}`, `--skip-images`. Writes manifest `vqa.json` with `images_root: "images"`, even when images are skipped.
-- `inspect`: `--split`, `--max`.
+- `inspect`: `--split`, `--max`. Closing the window ends the preview.
 - Image placement follows [pipeline](../pipeline.md#link-mode). `to-shards` transcodes images and has no link mode.
 - Common: split filtering through `--split/--splits` where exposed; `--with-stats` on file-writing outputs.
 

@@ -100,12 +100,10 @@ def render_record(dataset: VisionDataset, record: Record, *, max_height: int = 7
     return np.array(canvas)
 
 
-def run_preview(dataset: VisionDataset, *, splits: list[str] | None = None, max_items: int = 0) -> None:
+def run_preview(dataset: VisionDataset, *, max_items: int = 0) -> None:
     import cv2
 
-    order = [record for record in dataset.records if not splits or record.split in set(splits)]
-    if max_items > 0:
-        order = order[:max_items]
+    order = dataset.records[:max_items] if max_items > 0 else list(dataset.records)
     if not order:
         raise RuntimeError("No items to inspect.")
 
@@ -120,8 +118,9 @@ def run_preview(dataset: VisionDataset, *, splits: list[str] | None = None, max_
         canvas_bgr = cv2.cvtColor(canvas, cv2.COLOR_RGB2BGR)
         cv2.setWindowTitle(window, f"{record.split} [{index + 1}/{len(order)}] - {Path(record.image.path).name}")
         cv2.imshow(window, canvas_bgr)
-        key = cv2.waitKey(0) & 0xFF
-        if key in (27, ord("q")):
+        pressed = cv2.waitKey(0)
+        key = pressed & 0xFF
+        if pressed == -1 or key in (27, ord("q")):
             break
         if key in (81, ord("a")):
             index = (index - 1) % len(order)

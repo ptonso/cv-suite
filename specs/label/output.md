@@ -21,7 +21,7 @@ Label outputs write the dataset as annotation formats (`to-yolo`, `to-labelme`, 
 - `to-coco`: `dst` (a directory; a file path is rejected), `--coco-style`, `--no-images` (annotations and `data.yaml` only, with absolute `file_name` entries), `--link-mode`, `--overwrite`, `--with-stats`. Default layout `<dst>/<split>/_annotations.coco.json` with images under the split dir and helper `<dst>/data.yaml` (`format: coco`); `--coco-style` gives `images/` plus `annotations/annotations_<split>.json`.
 - `to-results`: `dst`, `--names-mode`, `--imgsz`, `--max`, `--skip-annotated`, `--skip-crops`, `--skip-masks`, `--skip-keypoints`, `--with-stats`. It is a review output and takes a dataset with at most one fold.
 - `audit`: optional `dst`, `--split`, `--thresholds`. It takes a dataset with at most one fold.
-- `inspect`: `--split`, `--task`, `--imgsz`, `--max`, `--show-confidence`, `--show-prompt`. It takes a dataset with at most one fold.
+- `inspect`: `--split`, `--task`, `--imgsz`, `--max`, `--show-confidence`, `--show-prompt`. It takes a dataset with at most one fold. Closing the window ends the preview.
 
 The three format outputs call `fold_targets(dataset, dst)` and write each yielded dataset to its destination with `write_dataset` and the matching format id, passing `--overwrite` as its `overwrite` argument. Without folds, that is one dataset and `dst`. With folds, each `<dst>/fold<i>` gets its own `data.yaml` and, with `--with-stats`, its own `stats.yaml`. A destination that an earlier run filled raises unless `--overwrite` is given, and `--overwrite` replaces the trees this run writes ([output claims](../common/io.md#output-claims)). `--coco-style` writes every split of a fold in one `write_dataset` call.
 

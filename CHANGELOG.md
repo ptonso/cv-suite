@@ -41,6 +41,8 @@ Commands that failed or ignored flags:
 - `prep arrange --unzip` extracts `.zip` and `.tar` archives found under the source.
 - `flux2_klein` and `qwen_image_edit` follow the size of the source image, and `--num-images` with a seed gives different images.
 - `.yml` and `.json` prompt files are read as files.
+- Closing the preview window of `inspect` or `--preview` exits cleanly.
+- `vlm inspect --split train` shows records of splits such as `train2014`.
 - `to-yolo` writes `kpt_shape` for pose datasets, and its `data.yaml` names the task that the plain `labels/` folder holds.
 - `gen edit` finds the originals of a manifest source.
 - `prep process --resize-mode square` writes squares.

@@ -16,6 +16,5 @@ def attach(parser: argparse.ArgumentParser) -> None:
 def run(dataset, args: argparse.Namespace):
     dataset = filter_dataset_by_splits(dataset, args.split)
     ensure_unpartitioned(dataset, command_name="inspect")
-    splits = [item.strip() for item in args.split.split(",") if item.strip()] if args.split else None
-    inspect.run_preview(dataset, splits=splits, max_items=args.max)
+    inspect.run_preview(dataset, max_items=args.max)
     return dataset
