@@ -6,7 +6,7 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
 from types import ModuleType
-from typing import Callable
+from typing import Callable, Iterable
 
 from cvsuite.common.core import VisionDataset
 from cvsuite.common.keys import record_keys
@@ -47,6 +47,19 @@ def split_order(splits: set[str]) -> list[str]:
 
 def safe_name(name: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("._") or "group"
+
+
+def group_folders(groups: Iterable[str]) -> dict[str, str]:
+    """One folder name per group, numbered where two groups reduce to the same safe name."""
+    folders: dict[str, str] = {}
+    for group in sorted(set(groups)):
+        base = name = safe_name(group)
+        counter = 0
+        while name in folders.values():
+            counter += 1
+            name = f"{base}_{counter}"
+        folders[group] = name
+    return folders
 
 
 def sampling_keys(dataset: VisionDataset) -> list[str]:

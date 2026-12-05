@@ -15,7 +15,7 @@ from cvsuite.common import similarity
 from cvsuite.common.io.common import resolve_record_image_path
 from cvsuite.common.sampling import take
 from cvsuite.common.transforms.split import EMPTY, record_labels
-from cvsuite.eda.core.sections import Context, needs_split, safe_name, sampling_keys, split_order
+from cvsuite.eda.core.sections import Context, group_folders, needs_split, sampling_keys, split_order
 from cvsuite.eda.core.structure import class_tables
 from cvsuite.eda.core.style import BASELINE, OTHER, PALETTE, apply_style, ensure_matplotlib, save_figure, top_entries, write_image
 from cvsuite.eda.core.table import hash_array
@@ -169,11 +169,12 @@ def _by_group_curves(ctx, base, twins, baseline, floor) -> list[str]:
         sizes[row["group"]].append(i)
     written = []
     plt = _plt()
+    folders = group_folders(sizes)
     for group in sorted(sizes, key=lambda g: (-len(sizes[g]), g))[: ctx.top]:
         members = set(sizes[group])
         mine = {s: np.sort(t.scores[[r in members for r in t.rows]])[::-1] for s, t in twins.items()}
         mine = {s: v for s, v in mine.items() if len(v)}
-        relative = f"by_group/{safe_name(group)}/figures/01_twin_rank.png"
+        relative = f"by_group/{folders[group]}/figures/01_twin_rank.png"
         if not mine:
             ctx.omit(relative, f"group {group} has no eval images")
             continue

@@ -34,7 +34,7 @@ Files and annotations that were lost without an error:
 - YOLO reading covers every folder of a list-valued split, `valid/` without `data.yaml`, and two-value keypoints.
 - A question answered `0` or `false` keeps its answer.
 - `class infer` predictions apply after `--from multi-class`.
-- Instance segmentation is counted once per instance in `split` and `eda`.
+- Instance segmentation is counted once per instance in `split` and `eda`, and `eda` groups with similar names get separate folders.
 - `label to-results` keeps one file per record when stems repeat.
 - Rotated JPEGs keep their quality in `prep orient`.
 - PaddleOCR texts stay with their own boxes.

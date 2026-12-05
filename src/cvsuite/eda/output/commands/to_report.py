@@ -8,7 +8,7 @@ from pathlib import Path
 from cvsuite.common.io.common import OutputClaims
 from cvsuite.common.io.folds import require_single_fold
 from cvsuite.eda.core import report as report_mod
-from cvsuite.eda.core.sections import NAMES, Context, safe_name as _safe, sections
+from cvsuite.eda.core.sections import NAMES, Context, group_folders, sections
 from cvsuite.eda.core.split import resolve_threshold
 from cvsuite.eda.core.table import build_table
 
@@ -42,10 +42,11 @@ def _group_panels(ctx: Context, module, base: Path) -> list[str]:
     for i, row in enumerate(ctx.table.rows):
         sizes.setdefault(row["group"], []).append(i)
     written = []
+    folders = group_folders(sizes)
     for group in sorted(sizes, key=lambda g: (-len(sizes[g]), g))[: ctx.top]:
         sub = ctx.subset(sizes[group])
-        folder = base / "by_group" / _safe(group)
-        written += [f"by_group/{_safe(group)}/{f}" for f in module.write(sub, folder)]
+        folder = base / "by_group" / folders[group]
+        written += [f"by_group/{folders[group]}/{f}" for f in module.write(sub, folder)]
     return written
 
 

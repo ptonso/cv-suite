@@ -92,6 +92,7 @@ Columns: `path` (layout path), `split`, `group` (when `--group-by` is given: the
 - The likelihood rule MUST be fitted only on the fitting split and scored only on the other.
 - `report.yaml` MUST record every sample taken because of `--max-images`, and under `notes` the measure, threshold and twin shares of the split section and the fit and score plan of the leak section.
 - Counts MUST count a polygon and the box derived from it once, and polygons that share a class and an id as one instance.
+- Two groups MUST NOT share a `by_group` folder, even when their names sanitize to the same text.
 
 ## History
 
