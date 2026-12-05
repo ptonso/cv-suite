@@ -698,26 +698,16 @@ class InternVLModel(BaseVLMModel[InternVLOptions, InternVLRuntime]):
         questions: list[str] = []
         pixel_batches: list[torch.Tensor] = []
         num_patches_list: list[int] = []
-        ready_jobs, images, warnings = self.load_batch_images(dataset, batch)
-        active_jobs: list[VLMJob] = []
-        for job, image in zip(ready_jobs, images):
-            try:
-                pixel_values = _load_pixel_values(image, runtime.cfg.input_size, runtime.cfg.max_num)
-            except Exception as exc:
-                warnings.append(f"[internvl] failed to prepare image idx={job.record_idx} path={job.image_path}: {exc}")
-                continue
-
-            active_jobs.append(job)
+        images = self.load_batch_images(batch)
+        for job, image in zip(batch, images):
+            pixel_values = _load_pixel_values(image, runtime.cfg.input_size, runtime.cfg.max_num)
             questions.append(self.ensure_image_token(job.question))
             pixel_batches.append(pixel_values)
             num_patches_list.append(int(pixel_values.shape[0]))
 
-        if not active_jobs:
-            return BatchResult(modified_record_indices=modified, warnings=warnings)
-
         generation_config = _build_generation_config(runtime.tokenizer, runtime.cfg.max_new_tokens)
 
-        if len(active_jobs) > 1 and hasattr(runtime.model, "batch_chat"):
+        if len(batch) > 1 and hasattr(runtime.model, "batch_chat"):
             batch_pixel_values = None
             try:
                 batch_pixel_values = torch.cat(pixel_batches, dim=0).to(
@@ -737,21 +727,21 @@ class InternVLModel(BaseVLMModel[InternVLOptions, InternVLRuntime]):
                 self._clear_cuda_cache(runtime.model_device)
                 warnings.append(
                     "[internvl] batch_chat ran out of CUDA memory; retrying serial chat "
-                    f"for {len(active_jobs)} job(s) / {sum(num_patches_list)} tile(s)."
+                    f"for {len(batch)} job(s) / {sum(num_patches_list)} tile(s)."
                 )
             else:
                 if not isinstance(answers, (list, tuple)):
                     raise TypeError(
-                        f"InternVL batch_chat returned {type(answers).__name__}, expected a list/tuple for {len(active_jobs)} jobs."
+                        f"InternVL batch_chat returned {type(answers).__name__}, expected a list/tuple for {len(batch)} jobs."
                     )
-                if len(answers) != len(active_jobs):
+                if len(answers) != len(batch):
                     raise ValueError(
-                        f"InternVL batch_chat returned {len(answers)} answers for {len(active_jobs)} jobs."
+                        f"InternVL batch_chat returned {len(answers)} answers for {len(batch)} jobs."
                     )
-                modified.extend(self.append_answers(dataset, active_jobs, answers))
+                modified.extend(self.append_answers(dataset, batch, answers))
                 return BatchResult(modified_record_indices=modified, warnings=warnings)
 
-        for job, pixel_values, question in zip(active_jobs, pixel_batches, questions):
+        for job, pixel_values, question in zip(batch, pixel_batches, questions):
             num_patches = int(pixel_values.shape[0])
             try:
                 pixel_values = pixel_values.to(runtime.vision_input_device, dtype=runtime.vision_input_dtype)

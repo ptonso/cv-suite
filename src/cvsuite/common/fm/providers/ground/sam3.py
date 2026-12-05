@@ -311,49 +311,58 @@ class Sam3Model(BaseGroundModel[Sam3Options, Sam3Runtime]):
 
         for job in batch:
             rec = dataset.records[job.record_idx]
-            if not job.image_path.exists():
-                warnings.append(f"[sam3] missing image src={rec.image.path} resolved={job.image_path}")
-                continue
-            try:
-                with Image.open(job.image_path) as im:
-                    image = im.convert("RGB")
-            except Exception as exc:
-                warnings.append(f"[sam3] failed to load image src={rec.image.path} resolved={job.image_path}: {exc}")
-                continue
+            with Image.open(job.image_path) as im:
+                image = im.convert("RGB")
 
-            try:
-                next_gid = self.next_group_id(rec)
-                with torch.inference_mode(), runtime.autocast_ctx:
-                    state = runtime.processor.set_image(image)
-                    for prompt in self.ground_prompts_for_record(rec):
-                        outputs, max_score = self._run_prompt_with_threshold_diagnostics(
-                            runtime.processor,
-                            state=state,
+            next_gid = self.next_group_id(rec)
+            with torch.inference_mode(), runtime.autocast_ctx:
+                state = runtime.processor.set_image(image)
+                for prompt in self.ground_prompts_for_record(rec):
+                    outputs, max_score = self._run_prompt_with_threshold_diagnostics(
+                        runtime.processor,
+                        state=state,
+                        prompt=prompt,
+                    )
+
+                    boxes_np = utils.to_numpy(outputs.get("boxes") if isinstance(outputs, dict) else None)
+                    scores_np = utils.to_numpy(outputs.get("scores") if isinstance(outputs, dict) else None)
+                    masks_np = utils.to_numpy(outputs.get("masks") if isinstance(outputs, dict) else None)
+                    if boxes_np is None or scores_np is None or len(boxes_np) == 0:
+                        if max_score is not None:
+                            warnings.append(
+                                "[sam3] no detections above threshold "
+                                f"src={rec.image.path} resolved={job.image_path} prompt={prompt!r} "
+                                f"max_score={max_score:.3f} threshold={float(runtime.processor.confidence_threshold):.3f}"
+                            )
+                        continue
+
+                    label_id = self.ensure_class_id(dataset, prompt, class_to_id)
+
+                    W = float(rec.image.width) or float(image.width)
+                    H = float(rec.image.height) or float(image.height)
+                    for idx in range(min(len(boxes_np), len(scores_np))):
+                        gid = next_gid
+                        next_gid += 1
+                        self.append_ground_box(
+                            rec,
+                            box_xyxy=boxes_np[idx],
+                            width=W,
+                            height=H,
+                            cls_id=label_id,
+                            label=prompt,
+                            score=float(scores_np[idx]),
+                            group_id=gid,
                             prompt=prompt,
                         )
+                        has_boxes_any = True
 
-                        boxes_np = utils.to_numpy(outputs.get("boxes") if isinstance(outputs, dict) else None)
-                        scores_np = utils.to_numpy(outputs.get("scores") if isinstance(outputs, dict) else None)
-                        masks_np = utils.to_numpy(outputs.get("masks") if isinstance(outputs, dict) else None)
-                        if boxes_np is None or scores_np is None or len(boxes_np) == 0:
-                            if max_score is not None:
-                                warnings.append(
-                                    "[sam3] no detections above threshold "
-                                    f"src={rec.image.path} resolved={job.image_path} prompt={prompt!r} "
-                                    f"max_score={max_score:.3f} threshold={float(runtime.processor.confidence_threshold):.3f}"
-                                )
-                            continue
-
-                        label_id = self.ensure_class_id(dataset, prompt, class_to_id)
-
-                        W = float(rec.image.width) or float(image.width)
-                        H = float(rec.image.height) or float(image.height)
-                        for idx in range(min(len(boxes_np), len(scores_np))):
-                            gid = next_gid
-                            next_gid += 1
-                            self.append_ground_box(
+                        if masks_np is not None and idx < len(masks_np):
+                            mask = masks_np[idx]
+                            mask = np.squeeze(mask) if mask.ndim > 2 else mask
+                            polys = utils.mask_to_polygons(mask)
+                            if self.append_ground_polygons(
                                 rec,
-                                box_xyxy=boxes_np[idx],
+                                polys=polys,
                                 width=W,
                                 height=H,
                                 cls_id=label_id,
@@ -361,32 +370,12 @@ class Sam3Model(BaseGroundModel[Sam3Options, Sam3Runtime]):
                                 score=float(scores_np[idx]),
                                 group_id=gid,
                                 prompt=prompt,
-                            )
-                            has_boxes_any = True
+                            ):
+                                has_masks_any = True
 
-                            if masks_np is not None and idx < len(masks_np):
-                                mask = masks_np[idx]
-                                mask = np.squeeze(mask) if mask.ndim > 2 else mask
-                                polys = utils.mask_to_polygons(mask)
-                                if self.append_ground_polygons(
-                                    rec,
-                                    polys=polys,
-                                    width=W,
-                                    height=H,
-                                    cls_id=label_id,
-                                    label=prompt,
-                                    score=float(scores_np[idx]),
-                                    group_id=gid,
-                                    prompt=prompt,
-                                ):
-                                    has_masks_any = True
-
-                utils.append_once(rec.attributes.setdefault("fm_tasks", []), "sam3")
-                self.finalize_record_task(rec, set_det_when_boxes=True)
-                modified.append(job.record_idx)
-            except Exception as exc:
-                warnings.append(f"[sam3] failed to run inference src={rec.image.path} resolved={job.image_path}: {exc}")
-                continue
+            utils.append_once(rec.attributes.setdefault("fm_tasks", []), "sam3")
+            self.finalize_record_task(rec, set_det_when_boxes=True)
+            modified.append(job.record_idx)
 
         self.finalize_dataset_task(dataset, has_boxes_any=has_boxes_any, has_masks_any=has_masks_any, set_det_when_boxes=True)
         return BatchResult(modified_record_indices=modified, warnings=warnings)

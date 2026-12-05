@@ -161,22 +161,13 @@ class LLMDetModel(BaseGroundModel[LLMDetOptions, LLMDetRuntime]):
         runtime: LLMDetRuntime,
         ctx: RuntimeContext[LLMDetOptions],
     ) -> BatchResult:
-        warnings: list[str] = []
         modified: list[int] = []
         class_to_id = {name: idx for idx, name in enumerate(dataset.classes)}
 
         for job in batch:
             rec = dataset.records[job.record_idx]
-            if not job.image_path.exists():
-                warnings.append(self.missing_image_warning(dataset, job))
-                continue
-
-            try:
-                with Image.open(job.image_path) as im:
-                    image = im.convert("RGB")
-            except Exception as exc:
-                warnings.append(self.image_load_warning(dataset, job, exc))
-                continue
+            with Image.open(job.image_path) as im:
+                image = im.convert("RGB")
 
             next_gid = self.next_group_id(rec)
             prompts = self.ground_prompts_for_record(rec)
@@ -254,7 +245,7 @@ class LLMDetModel(BaseGroundModel[LLMDetOptions, LLMDetRuntime]):
             has_masks_any=False,
             set_det_when_boxes=True,
         )
-        return BatchResult(modified_record_indices=modified, warnings=warnings)
+        return BatchResult(modified_record_indices=modified)
 
     def build_fm_meta(
         self,

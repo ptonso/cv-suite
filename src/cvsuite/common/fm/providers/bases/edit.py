@@ -143,33 +143,21 @@ class BaseEditGenerationModel(
         runtime: GenerationRuntime,
         ctx: RuntimeContext[TOptions],
     ) -> BatchResult:
-        warnings: list[str] = []
-        ready_jobs: list[EditGenerationJob] = []
-        for job in batch:
-            if not job.source_image_path.exists():
-                warnings.append(
-                    f"[gen] missing source image idx={job.record_idx} path={job.source_image_path}"
-                )
-                continue
-            ready_jobs.append(job)
-        if not ready_jobs:
-            return BatchResult(modified_record_indices=[], warnings=warnings)
-
         outputs = runtime.backend.generate_batch(
             mode="edit",
-            jobs=ready_jobs,
+            jobs=batch,
             dataset=dataset,
             ctx=ctx,
             config=runtime.config,
         )
-        if len(outputs) != len(ready_jobs):
+        if len(outputs) != len(batch):
             raise RuntimeError(
-                f"Generation backend {runtime.backend_spec!r} returned {len(outputs)} outputs for {len(ready_jobs)} jobs."
+                f"Generation backend {runtime.backend_spec!r} returned {len(outputs)} outputs for {len(batch)} jobs."
             )
 
         dataset.root = runtime.outputs_dir
         modified: list[int] = []
-        for job, raw_output in zip(ready_jobs, outputs):
+        for job, raw_output in zip(batch, outputs):
             result = normalize_generated_output(raw_output)
             dst = runtime.outputs_dir / f"{job.output_key}.png"
             width, height = materialize_generated_output(result, dst)
@@ -179,7 +167,7 @@ class BaseEditGenerationModel(
             record.image.height = int(height)
             utils.append_once(record.attributes.setdefault("fm_tasks", []), "gen")
             modified.append(job.record_idx)
-        return BatchResult(modified_record_indices=modified, warnings=warnings)
+        return BatchResult(modified_record_indices=modified)
 
     def finalize_dataset(self, dataset: VisionDataset, runtime: GenerationRuntime, ctx: RuntimeContext[TOptions]) -> None:
         if runtime.outputs_dir.exists():

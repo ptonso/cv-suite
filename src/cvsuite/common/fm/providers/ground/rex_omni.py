@@ -191,16 +191,8 @@ class RexOmniModel(BaseGroundModel[RexOmniOptions, RexOmniRuntime]):
 
         for job in batch:
             rec = dataset.records[job.record_idx]
-            if not job.image_path.exists():
-                warnings.append(self.missing_image_warning(dataset, job))
-                continue
-
-            try:
-                with Image.open(job.image_path) as im:
-                    image = im.convert("RGB")
-            except Exception as exc:
-                warnings.append(self.image_load_warning(dataset, job, exc))
-                continue
+            with Image.open(job.image_path) as im:
+                image = im.convert("RGB")
 
             prompts = self.ground_prompts_for_record(rec)
             cls_ids = {prompt: self.ensure_class_id(dataset, prompt, class_to_id) for prompt in prompts}
@@ -209,8 +201,7 @@ class RexOmniModel(BaseGroundModel[RexOmniOptions, RexOmniRuntime]):
                 result = runtime.model.inference(images=image, task="detection", categories=list(prompts))[0]
                 if not result.get("success", False):
                     detail = result.get("error") or result.get("raw_output")
-                    warnings.append(f"[rex_omni] inference failed src={rec.image.path}: {detail!r}")
-                    continue
+                    raise RuntimeError(f"[rex_omni] inference failed src={rec.image.path}: {detail!r}")
 
                 conf_by_category: Optional[Dict[str, List[float]]] = None
                 try:

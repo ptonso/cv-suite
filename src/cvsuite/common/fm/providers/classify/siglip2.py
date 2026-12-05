@@ -179,12 +179,9 @@ class Siglip2Model(BaseClassificationModel[Siglip2Options, Siglip2Runtime]):
         runtime: Siglip2Runtime,
         ctx: RuntimeContext[Siglip2Options],
     ) -> BatchResult:
-        loaded, warnings = self.collect_loaded_records(dataset, batch, self.load_rgb_image)
+        loaded = [(job, self.load_rgb_image(job.image_path)) for job in batch]
         images = [image for _job, image in loaded]
         modified: List[int] = []
-        if not images:
-            return BatchResult(modified_record_indices=modified, warnings=warnings)
-
         inputs = runtime.processor(
             text=runtime.prompts,
             images=images,
@@ -224,7 +221,7 @@ class Siglip2Model(BaseClassificationModel[Siglip2Options, Siglip2Runtime]):
                     ),
                 )
             )
-        return BatchResult(modified_record_indices=modified, warnings=warnings)
+        return BatchResult(modified_record_indices=modified)
 
     def build_fm_meta(
         self,

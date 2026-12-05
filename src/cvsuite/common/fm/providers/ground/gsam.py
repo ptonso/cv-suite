@@ -268,76 +268,80 @@ class GSAMModel(BaseGroundModel[GSAMOptions, GSAMRuntime]):
         runtime: GSAMRuntime,
         ctx: RuntimeContext[GSAMOptions],
     ) -> BatchResult:
-        warnings: List[str] = []
         modified: List[int] = []
         class_to_id = {name: idx for idx, name in enumerate(dataset.classes)}
         has_masks_any = bool(getattr(dataset.task, "value", dataset.task) == "seg")
 
         for job in batch:
             rec = dataset.records[job.record_idx]
-            if not job.image_path.exists():
-                warnings.append(f"[gsam] missing image src={rec.image.path} resolved={job.image_path}")
-                continue
+            with Image.open(job.image_path) as im:
+                image = im.convert("RGB")
 
-            try:
-                with Image.open(job.image_path) as im:
-                    image = im.convert("RGB")
-            except Exception as exc:
-                warnings.append(f"[gsam] failed to load image src={rec.image.path} resolved={job.image_path}: {exc}")
-                continue
+            next_gid = self.next_group_id(rec)
+            pixel_inputs = runtime.processor(images=image, return_tensors="pt")
+            pixel_values = pixel_inputs["pixel_values"].to(device=runtime.device, dtype=runtime.dtype)
 
-            try:
-                next_gid = self.next_group_id(rec)
-                pixel_inputs = runtime.processor(images=image, return_tensors="pt")
-                pixel_values = pixel_inputs["pixel_values"].to(device=runtime.device, dtype=runtime.dtype)
+            if runtime.sam_predictor is not None:
+                runtime.sam_predictor.set_image(np.array(image.convert("RGB")))
 
-                if runtime.sam_predictor is not None:
-                    runtime.sam_predictor.set_image(np.array(image.convert("RGB")))
+            for prompt in self.ground_prompts_for_record(rec):
+                cls_id = self.ensure_class_id(dataset, prompt, class_to_id)
 
-                for prompt in self.ground_prompts_for_record(rec):
-                    cls_id = self.ensure_class_id(dataset, prompt, class_to_id)
+                text_prompt = utils.normalize_prompt_text(prompt)
+                text_inputs = runtime.processor(text=text_prompt, return_tensors="pt")
+                inputs = {**text_inputs, "pixel_values": pixel_values}
+                inputs = {k: v.to(device=runtime.device) if hasattr(v, "to") else v for k, v in inputs.items()}
 
-                    text_prompt = utils.normalize_prompt_text(prompt)
-                    text_inputs = runtime.processor(text=text_prompt, return_tensors="pt")
-                    inputs = {**text_inputs, "pixel_values": pixel_values}
-                    inputs = {k: v.to(device=runtime.device) if hasattr(v, "to") else v for k, v in inputs.items()}
+                with torch.no_grad(), runtime.autocast_ctx:
+                    outputs = runtime.gdino(**inputs)
 
-                    with torch.no_grad(), runtime.autocast_ctx:
-                        outputs = runtime.gdino(**inputs)
+                results = runtime.processor.post_process_grounded_object_detection(
+                    outputs,
+                    inputs["input_ids"],
+                    threshold=float(runtime.cfg.box_threshold),
+                    text_threshold=float(runtime.cfg.text_threshold),
+                    target_sizes=[image.size[::-1]],
+                )
+                if not results or results[0].get("boxes") is None:
+                    continue
 
-                    results = runtime.processor.post_process_grounded_object_detection(
-                        outputs,
-                        inputs["input_ids"],
-                        threshold=float(runtime.cfg.box_threshold),
-                        text_threshold=float(runtime.cfg.text_threshold),
-                        target_sizes=[image.size[::-1]],
+                boxes = results[0]["boxes"].detach().cpu().numpy()
+                scores = results[0]["scores"].detach().cpu().numpy()
+
+                masks = None
+                if runtime.sam_predictor is not None and boxes.size > 0:
+                    masks_pred, _, _ = runtime.sam_predictor.predict(
+                        point_coords=None,
+                        point_labels=None,
+                        box=boxes,
+                        multimask_output=False,
                     )
-                    if not results or results[0].get("boxes") is None:
-                        continue
+                    if masks_pred.ndim == 4:
+                        masks_pred = masks_pred.squeeze(1)
+                    masks = masks_pred
 
-                    boxes = results[0]["boxes"].detach().cpu().numpy()
-                    scores = results[0]["scores"].detach().cpu().numpy()
+                W = float(rec.image.width) or float(image.width)
+                H = float(rec.image.height) or float(image.height)
+                for idx in range(len(scores)):
+                    gid = next_gid
+                    next_gid += 1
+                    self.append_ground_box(
+                        rec,
+                        box_xyxy=boxes[idx],
+                        width=W,
+                        height=H,
+                        cls_id=cls_id,
+                        label=prompt,
+                        score=float(scores[idx]),
+                        group_id=gid,
+                        prompt=prompt,
+                    )
 
-                    masks = None
-                    if runtime.sam_predictor is not None and boxes.size > 0:
-                        masks_pred, _, _ = runtime.sam_predictor.predict(
-                            point_coords=None,
-                            point_labels=None,
-                            box=boxes,
-                            multimask_output=False,
-                        )
-                        if masks_pred.ndim == 4:
-                            masks_pred = masks_pred.squeeze(1)
-                        masks = masks_pred
-
-                    W = float(rec.image.width) or float(image.width)
-                    H = float(rec.image.height) or float(image.height)
-                    for idx in range(len(scores)):
-                        gid = next_gid
-                        next_gid += 1
-                        self.append_ground_box(
+                    if masks is not None and idx < len(masks):
+                        polys = utils.mask_to_polygons(masks[idx])
+                        if self.append_ground_polygons(
                             rec,
-                            box_xyxy=boxes[idx],
+                            polys=polys,
                             width=W,
                             height=H,
                             cls_id=cls_id,
@@ -345,34 +349,17 @@ class GSAMModel(BaseGroundModel[GSAMOptions, GSAMRuntime]):
                             score=float(scores[idx]),
                             group_id=gid,
                             prompt=prompt,
-                        )
+                        ):
+                            has_masks_any = True
 
-                        if masks is not None and idx < len(masks):
-                            polys = utils.mask_to_polygons(masks[idx])
-                            if self.append_ground_polygons(
-                                rec,
-                                polys=polys,
-                                width=W,
-                                height=H,
-                                cls_id=cls_id,
-                                label=prompt,
-                                score=float(scores[idx]),
-                                group_id=gid,
-                                prompt=prompt,
-                            ):
-                                has_masks_any = True
-
-                tasks = rec.attributes.setdefault("fm_tasks", [])
-                if "grounded-sam2" not in tasks:
-                    tasks.append("grounded-sam2")
-                self.finalize_record_task(rec, set_det_when_boxes=False)
-                modified.append(job.record_idx)
-            except Exception as exc:
-                warnings.append(f"[gsam] failed to process image src={rec.image.path} resolved={job.image_path}: {exc}")
-                continue
+            tasks = rec.attributes.setdefault("fm_tasks", [])
+            if "grounded-sam2" not in tasks:
+                tasks.append("grounded-sam2")
+            self.finalize_record_task(rec, set_det_when_boxes=False)
+            modified.append(job.record_idx)
 
         self.finalize_dataset_task(dataset, has_boxes_any=any(rec.boxes for rec in dataset.records), has_masks_any=has_masks_any, set_det_when_boxes=False)
-        return BatchResult(modified_record_indices=modified, warnings=warnings)
+        return BatchResult(modified_record_indices=modified)
 
     def build_fm_meta(
         self,

@@ -190,12 +190,9 @@ class ClipModel(BaseClassificationModel[ClipOptions, ClipRuntime]):
         runtime: ClipRuntime,
         ctx: RuntimeContext[ClipOptions],
     ) -> BatchResult:
-        loaded, warnings = self.collect_loaded_records(dataset, batch, self.load_rgb_image)
+        loaded = [(job, self.load_rgb_image(job.image_path)) for job in batch]
         images: List[Tuple[int, object]] = [(job.record_idx, image) for job, image in loaded]
         modified: List[int] = []
-        if not images:
-            return BatchResult(modified_record_indices=modified, warnings=warnings)
-
         probs = _predict_images(
             images,
             runtime.processor,
@@ -230,7 +227,7 @@ class ClipModel(BaseClassificationModel[ClipOptions, ClipRuntime]):
                     candidate_labels_default=runtime.labels,
                 )
             )
-        return BatchResult(modified_record_indices=modified, warnings=warnings)
+        return BatchResult(modified_record_indices=modified)
 
     def build_fm_meta(
         self,

@@ -50,7 +50,6 @@ class ProcessArgs:
 @dataclass
 class BatchResult:
     modified_record_indices: List[int] = field(default_factory=list)
-    completed_job_ids: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
 
 
@@ -183,12 +182,11 @@ class BaseFMModel(Generic[TOptions, TJob, TRuntime]):
             self.add_warnings(dataset, warnings)
             for warning in warnings:
                 print(warning, file=sys.stderr)
-            job_ids = result.completed_job_ids or [self.job_id(job, dataset, ctx) for job in batch]
             self.save_checkpoint(
                 dataset,
                 ctx,
                 modified_record_indices=result.modified_record_indices,
-                completed_job_ids=job_ids,
+                completed_job_ids=[self.job_id(job, dataset, ctx) for job in batch],
             )
 
         self.finalize_dataset(dataset, runtime, ctx)

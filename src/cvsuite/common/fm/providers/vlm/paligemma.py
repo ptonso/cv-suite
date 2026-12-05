@@ -117,11 +117,8 @@ class PaliGemmaModel(BaseVLMModel[PGOptions, PGRuntime]):
         runtime: PGRuntime,
         ctx: RuntimeContext[PGOptions],
     ) -> BatchResult:
-        batch_jobs, images, warnings = self.load_batch_images(dataset, batch)
-        if not batch_jobs:
-            return BatchResult(modified_record_indices=[], warnings=warnings)
-
-        text_prompts = [self.ensure_image_token(job.question) for job in batch_jobs]
+        images = self.load_batch_images(batch)
+        text_prompts = [self.ensure_image_token(job.question) for job in batch]
         inputs = runtime.processor(
             images=images,
             text=text_prompts,
@@ -138,10 +135,7 @@ class PaliGemmaModel(BaseVLMModel[PGOptions, PGRuntime]):
         input_len = inputs["input_ids"].shape[1] if "input_ids" in inputs else 0
         generated_ids = output_ids[:, input_len:]
         texts = runtime.processor.batch_decode(generated_ids, skip_special_tokens=True)
-        return BatchResult(
-            modified_record_indices=self.append_answers(dataset, batch_jobs, texts),
-            warnings=warnings,
-        )
+        return BatchResult(modified_record_indices=self.append_answers(dataset, batch, texts))
 
     def build_fm_meta(
         self,

@@ -340,16 +340,8 @@ class LocateAnythingModel(BaseGroundModel[LocateAnythingOptions, LocateAnythingR
 
         for job in batch:
             rec = dataset.records[job.record_idx]
-            if not job.image_path.exists():
-                warnings.append(self.missing_image_warning(dataset, job))
-                continue
-
-            try:
-                with Image.open(job.image_path) as im:
-                    image = im.convert("RGB")
-            except Exception as exc:
-                warnings.append(self.image_load_warning(dataset, job, exc))
-                continue
+            with Image.open(job.image_path) as im:
+                image = im.convert("RGB")
 
             next_gid = self.next_group_id(rec)
             width = float(rec.image.width) or float(image.width)

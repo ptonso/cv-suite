@@ -237,34 +237,25 @@ class YoloEModel(BaseGroundModel[YoloEOptions, YoloERuntime]):
         runtime: YoloERuntime,
         ctx: RuntimeContext[YoloEOptions],
     ) -> BatchResult:
-        warnings: List[str] = []
         modified: List[int] = []
         class_to_id = {name: idx for idx, name in enumerate(dataset.classes)}
         has_masks_any = bool(getattr(dataset.task, "value", dataset.task) == "seg")
 
         for job in batch:
             rec = dataset.records[job.record_idx]
-            if not job.image_path.exists():
-                warnings.append(self.missing_image_warning(dataset, job))
-                continue
-
-            try:
-                predict_kwargs = dict(
-                    source=str(job.image_path),
-                    conf=runtime.confidence,
-                    device=runtime.device_arg,
-                    verbose=False,
+            predict_kwargs = dict(
+                source=str(job.image_path),
+                conf=runtime.confidence,
+                device=runtime.device_arg,
+                verbose=False,
+            )
+            if runtime.mode == "reference":
+                predict_kwargs.update(
+                    refer_image=str(runtime.refer_image),
+                    visual_prompts=runtime.visual_prompts,
+                    predictor=runtime.vp_predictor,
                 )
-                if runtime.mode == "reference":
-                    predict_kwargs.update(
-                        refer_image=str(runtime.refer_image),
-                        visual_prompts=runtime.visual_prompts,
-                        predictor=runtime.vp_predictor,
-                    )
-                results = runtime.model.predict(**predict_kwargs)
-            except Exception as exc:
-                warnings.append(f"[yolo_e] failed to predict idx={job.record_idx} path={job.image_path}: {exc}")
-                continue
+            results = runtime.model.predict(**predict_kwargs)
 
             if not results:
                 continue
@@ -326,7 +317,7 @@ class YoloEModel(BaseGroundModel[YoloEOptions, YoloERuntime]):
             has_masks_any=has_masks_any,
             set_det_when_boxes=False,
         )
-        return BatchResult(modified_record_indices=modified, warnings=warnings)
+        return BatchResult(modified_record_indices=modified)
 
     def build_fm_meta(
         self,

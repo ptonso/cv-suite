@@ -188,7 +188,7 @@ class DeepOrientationModel(BaseClassificationModel[DeepOrientationOptions, DeepO
         runtime: DeepOrientationRuntime,
         ctx: RuntimeContext[DeepOrientationOptions],
     ) -> BatchResult:
-        loaded, warnings = self.collect_loaded_records(dataset, batch, _load_image_safely)
+        loaded = [(job, _load_image_safely(job.image_path)) for job in batch]
         tensors: List[Tuple[DeepOrientationJob, torch.Tensor]] = []
         modified: List[int] = []
         for job, image in loaded:
@@ -196,9 +196,6 @@ class DeepOrientationModel(BaseClassificationModel[DeepOrientationOptions, DeepO
                 tensors.append((job, runtime.transform(image)))
             finally:
                 image.close()
-        if not tensors:
-            return BatchResult(modified_record_indices=modified, warnings=warnings)
-
         batch_tensor = torch.stack([tensor for _, tensor in tensors]).to(device=runtime.device)
         with torch.inference_mode(), runtime.autocast_ctx:
             logits = runtime.model(batch_tensor)
@@ -225,7 +222,7 @@ class DeepOrientationModel(BaseClassificationModel[DeepOrientationOptions, DeepO
                 )
             )
 
-        return BatchResult(modified_record_indices=modified, warnings=warnings)
+        return BatchResult(modified_record_indices=modified)
 
     def build_fm_meta(
         self,

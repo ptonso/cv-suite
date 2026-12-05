@@ -134,12 +134,9 @@ class QwenModel(BaseVLMModel[QwenOptions, QwenRuntime]):
         runtime: QwenRuntime,
         ctx: RuntimeContext[QwenOptions],
     ) -> BatchResult:
-        ready_jobs, images, warnings = self.load_batch_images(dataset, batch)
-        if not ready_jobs:
-            return BatchResult(modified_record_indices=[], warnings=warnings)
-
+        images = self.load_batch_images(batch)
         text_prompts = []
-        for job in ready_jobs:
+        for job in batch:
             conversation = [
                 {
                     "role": "user",
@@ -174,10 +171,7 @@ class QwenModel(BaseVLMModel[QwenOptions, QwenRuntime]):
             skip_special_tokens=True,
             clean_up_tokenization_spaces=True,
         )
-        return BatchResult(
-            modified_record_indices=self.append_answers(dataset, ready_jobs, texts),
-            warnings=warnings,
-        )
+        return BatchResult(modified_record_indices=self.append_answers(dataset, batch, texts))
 
     def build_fm_meta(
         self,

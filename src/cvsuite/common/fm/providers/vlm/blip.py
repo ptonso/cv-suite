@@ -111,21 +111,15 @@ class BlipModel(BaseVLMModel[BlipOptions, BlipRuntime]):
         runtime: BlipRuntime,
         ctx: RuntimeContext[BlipOptions],
     ) -> BatchResult:
-        ready_jobs, images, warnings = self.load_batch_images(dataset, batch)
-        if not ready_jobs:
-            return BatchResult(modified_record_indices=[], warnings=warnings)
-
-        questions = [job.question for job in ready_jobs]
+        images = self.load_batch_images(batch)
+        questions = [job.question for job in batch]
         inputs = runtime.processor(images=images, text=questions, padding=True, return_tensors="pt")
         inputs = self.move_vlm_inputs(inputs, runtime.model_device, runtime.dtype)
         with torch.inference_mode(), runtime.autocast_ctx:
             output_ids = runtime.model.generate(**inputs, max_new_tokens=runtime.cfg.max_new_tokens)
 
         texts = runtime.processor.batch_decode(output_ids, skip_special_tokens=True)
-        return BatchResult(
-            modified_record_indices=self.append_answers(dataset, ready_jobs, texts),
-            warnings=warnings,
-        )
+        return BatchResult(modified_record_indices=self.append_answers(dataset, batch, texts))
 
     def build_fm_meta(
         self,

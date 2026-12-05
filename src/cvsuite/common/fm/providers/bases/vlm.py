@@ -440,30 +440,8 @@ class BaseVLMModel(BaseFMModel[TOptions, VLMJob, TRuntime], Generic[TOptions, TR
     ) -> str:
         return vlm_job_id(job)
 
-    def load_batch_images(
-        self,
-        dataset: VisionDataset,
-        batch: Sequence[VLMJob],
-    ) -> tuple[list[VLMJob], list[Image.Image], list[str]]:
-        ready_jobs: list[VLMJob] = []
-        images: list[Image.Image] = []
-        warnings: list[str] = []
-        for job in batch:
-            if not job.image_path.exists():
-                warnings.append(
-                    f"[{self._warning_prefix()}] missing image idx={job.record_idx} "
-                    f"src={dataset.records[job.record_idx].image.path} resolved={job.image_path}"
-                )
-                continue
-            try:
-                images.append(self.load_rgb_image(job.image_path))
-            except Exception as exc:
-                warnings.append(
-                    f"[{self._warning_prefix()}] failed to load image idx={job.record_idx} path={job.image_path}: {exc}"
-                )
-                continue
-            ready_jobs.append(job)
-        return ready_jobs, images, warnings
+    def load_batch_images(self, batch: Sequence[VLMJob]) -> list[Image.Image]:
+        return [self.load_rgb_image(job.image_path) for job in batch]
 
     @staticmethod
     def move_vlm_inputs(inputs: dict[str, Any], device, dtype):

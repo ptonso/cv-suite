@@ -54,12 +54,8 @@ class OpenRouterVLMProvider(BaseVLMModel[OpenRouterVLMOptions, OpenRouterVLMRunt
         runtime: OpenRouterVLMRuntime,
         ctx: RuntimeContext[OpenRouterVLMOptions],
     ) -> BatchResult:
-        ready_jobs, _images, warnings = self.load_batch_images(dataset, batch)
-        if not ready_jobs:
-            return BatchResult(modified_record_indices=[], warnings=warnings)
-
         answers: list[str] = []
-        for job in ready_jobs:
+        for job in batch:
             payload = {
                 "model": runtime.model_id,
                 "messages": [
@@ -75,10 +71,7 @@ class OpenRouterVLMProvider(BaseVLMModel[OpenRouterVLMOptions, OpenRouterVLMRunt
             response = post_openrouter_chat(api_key=runtime.api_key, payload=payload)
             runtime.usage.append(usage_from_response(response))
             answers.append(assistant_text_from_response(response))
-        return BatchResult(
-            modified_record_indices=self.append_answers(dataset, ready_jobs, answers),
-            warnings=warnings,
-        )
+        return BatchResult(modified_record_indices=self.append_answers(dataset, batch, answers))
 
     def build_fm_meta(
         self,

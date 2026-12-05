@@ -62,39 +62,3 @@ class BaseRecordImageModel(BaseFMModel[TOptions, RecordImageJob, TRuntime], Gene
         ctx: RuntimeContext[TOptions],
     ) -> str:
         return f"record:{job.record_idx}"
-
-    def missing_image_warning(
-        self,
-        dataset: VisionDataset,
-        job: RecordImageJob,
-    ) -> str:
-        return (
-            f"[{self.model_name}] missing image idx={job.record_idx} "
-            f"src={dataset.records[job.record_idx].image.path} resolved={job.image_path}"
-        )
-
-    def image_load_warning(
-        self,
-        dataset: VisionDataset,
-        job: RecordImageJob,
-        exc: Exception,
-    ) -> str:
-        return f"[{self.model_name}] failed to load image idx={job.record_idx} path={job.image_path}: {exc}"
-
-    def collect_loaded_records(
-        self,
-        dataset: VisionDataset,
-        batch: Sequence[RecordImageJob],
-        loader: Callable[[Path], TLoaded],
-    ) -> tuple[list[tuple[RecordImageJob, TLoaded]], list[str]]:
-        loaded: list[tuple[RecordImageJob, TLoaded]] = []
-        warnings: list[str] = []
-        for job in batch:
-            if not job.image_path.exists():
-                warnings.append(self.missing_image_warning(dataset, job))
-                continue
-            try:
-                loaded.append((job, loader(job.image_path)))
-            except Exception as exc:
-                warnings.append(self.image_load_warning(dataset, job, exc))
-        return loaded, warnings

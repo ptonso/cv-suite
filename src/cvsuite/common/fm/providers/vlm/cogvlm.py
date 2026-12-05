@@ -109,10 +109,10 @@ class CogVLMModel(BaseVLMModel[CogVLMOptions, CogVLMRuntime]):
         runtime: CogVLMRuntime,
         ctx: RuntimeContext[CogVLMOptions],
     ) -> BatchResult:
-        ready_jobs, images, warnings = self.load_batch_images(dataset, batch)
+        images = self.load_batch_images(batch)
         modified: list[int] = []
 
-        for job, image in zip(ready_jobs, images):
+        for job, image in zip(batch, images):
             input_by_model = runtime.model.build_conversation_input_ids(
                 runtime.tokenizer,
                 query=job.question,
@@ -157,7 +157,7 @@ class CogVLMModel(BaseVLMModel[CogVLMOptions, CogVLMRuntime]):
             answer = runtime.tokenizer.decode(output_ids[0][prompt_len:], skip_special_tokens=True)
             modified.extend(self.append_answers(dataset, [job], [answer]))
 
-        return BatchResult(modified_record_indices=modified, warnings=warnings)
+        return BatchResult(modified_record_indices=modified)
 
     def build_fm_meta(
         self,

@@ -169,25 +169,16 @@ class PaddleOCRModel(BaseOCRModel[PaddleOCROptions, PaddleOCRRuntime]):
         runtime: PaddleOCRRuntime,
         ctx: RuntimeContext[PaddleOCROptions],
     ) -> BatchResult:
-        warnings: List[str] = []
         modified: List[int] = []
 
         cls_id = self.ensure_text_class(dataset)
 
         for job in batch:
             rec = dataset.records[job.record_idx]
-            if not job.image_path.exists():
-                warnings.append(f"[paddleocr] missing image src={rec.image.path} resolved={job.image_path}")
-                continue
-
-            try:
-                with Image.open(job.image_path) as image:
-                    width = float(rec.image.width or image.width)
-                    height = float(rec.image.height or image.height)
-                raw_result = runtime.engine.predict(str(job.image_path))
-            except Exception as exc:
-                warnings.append(f"[paddleocr] failed to run OCR src={rec.image.path} resolved={job.image_path}: {exc}")
-                continue
+            with Image.open(job.image_path) as image:
+                width = float(rec.image.width or image.width)
+                height = float(rec.image.height or image.height)
+            raw_result = runtime.engine.predict(str(job.image_path))
 
             next_gid = self.next_group_id(rec)
             changed = False
@@ -214,7 +205,7 @@ class PaddleOCRModel(BaseOCRModel[PaddleOCROptions, PaddleOCRRuntime]):
                 modified.append(job.record_idx)
 
         self.finalize_dataset_task(dataset)
-        return BatchResult(modified_record_indices=modified, warnings=warnings)
+        return BatchResult(modified_record_indices=modified)
 
     def build_fm_meta(
         self,

@@ -179,10 +179,7 @@ class MiniCPMVModel(BaseVLMModel[MiniCPMVOptions, MiniCPMVRuntime]):
         ctx: RuntimeContext[MiniCPMVOptions],
     ) -> BatchResult:
         chat_params = inspect.signature(runtime.model.chat).parameters
-        ready_jobs, ready_images, warnings = self.load_batch_images(dataset, batch)
-
-        if not ready_jobs:
-            return BatchResult(modified_record_indices=[], warnings=warnings)
+        ready_images = self.load_batch_images(batch)
 
         common_kwargs = {}
         if "processor" in chat_params:
@@ -198,30 +195,29 @@ class MiniCPMVModel(BaseVLMModel[MiniCPMVOptions, MiniCPMVRuntime]):
         if "enable_thinking" in chat_params:
             common_kwargs["enable_thinking"] = runtime.cfg.enable_thinking
 
-        if len(ready_jobs) > 1:
+        if len(batch) > 1:
             batch_kwargs = dict(common_kwargs)
             if "image" in chat_params:
                 batch_kwargs["image"] = None
             batch_kwargs["msgs"] = [
                 [{"role": "user", "content": [image, job.question]}]
-                for job, image in zip(ready_jobs, ready_images)
+                for job, image in zip(batch, ready_images)
             ]
             with torch.inference_mode():
                 answers = runtime.model.chat(**batch_kwargs)
             if not isinstance(answers, (list, tuple)):
                 raise TypeError(
-                    f"MiniCPM-V batch chat returned {type(answers).__name__}, expected a list/tuple for {len(ready_jobs)} jobs."
+                    f"MiniCPM-V batch chat returned {type(answers).__name__}, expected a list/tuple for {len(batch)} jobs."
                 )
-            if len(answers) != len(ready_jobs):
+            if len(answers) != len(batch):
                 raise ValueError(
-                    f"MiniCPM-V batch chat returned {len(answers)} answers for {len(ready_jobs)} jobs."
+                    f"MiniCPM-V batch chat returned {len(answers)} answers for {len(batch)} jobs."
                 )
             return BatchResult(
-                modified_record_indices=self.append_answers(dataset, ready_jobs, answers),
-                warnings=warnings,
+                modified_record_indices=self.append_answers(dataset, batch, answers),
             )
 
-        job = ready_jobs[0]
+        job = batch[0]
         image = ready_images[0]
         kwargs = dict(common_kwargs)
         if "image" in chat_params:
@@ -232,10 +228,7 @@ class MiniCPMVModel(BaseVLMModel[MiniCPMVOptions, MiniCPMVRuntime]):
 
         with torch.inference_mode():
             answer = runtime.model.chat(**kwargs)
-        return BatchResult(
-            modified_record_indices=self.append_answers(dataset, [job], [answer]),
-            warnings=warnings,
-        )
+        return BatchResult(modified_record_indices=self.append_answers(dataset, [job], [answer]))
 
     def build_fm_meta(
         self,
