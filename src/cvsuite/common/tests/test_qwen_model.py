@@ -224,6 +224,7 @@ def test_qwen_load_runtime_nf4_auto_installs_bitsandbytes(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    pytest.importorskip("bitsandbytes")
     from transformers.utils import import_utils as hf_import_utils
 
     dataset = VisionDataset(records=[], fm_request=FMRequest(provider="qwen", task="vlm", device="cuda", precision="nf4"))

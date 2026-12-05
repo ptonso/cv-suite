@@ -281,6 +281,7 @@ def test_resolve_precision_fp16_on_cpu_warns_and_falls_back_to_fp32() -> None:
 
 
 def test_resolve_precision_nf4_builds_4bit_quant_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("bitsandbytes")
     pytest.importorskip("transformers")
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "is_bf16_supported", lambda: False, raising=False)
