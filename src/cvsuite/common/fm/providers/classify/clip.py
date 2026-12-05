@@ -16,6 +16,8 @@ from cvsuite.common.fm.providers.base import BatchResult, RuntimeContext
 from cvsuite.common.fm.providers.bases import BaseClassificationModel, RecordImageJob
 
 DEFAULT_MODEL_ID = "laion/CLIP-ViT-H-14-laion2B-s32B-b79K"
+# The repo ships the same weights four times (transformers and OpenCLIP, each as safetensors and pickle).
+MODEL_FILES = ("*.json", "merges.txt", "model.safetensors")
 PARAMS = "986M"
 
 
@@ -127,6 +129,7 @@ def _load_model(
         DEFAULT_MODEL_ID,
         models_dir=models_dir,
         caller_cwd=caller_cwd,
+        allow_patterns=MODEL_FILES,
     )
     previous_verbosity = transformers_logging.get_verbosity()
     try:
